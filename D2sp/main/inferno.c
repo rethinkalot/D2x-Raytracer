@@ -56,6 +56,7 @@ char copyright[] = "DESCENT II  COPYRIGHT (C) 1994-1996 PARALLAX SOFTWARE CORPOR
 #include "digi.h"
 #include "palette.h"
 #include "args.h"
+#include "vr.h"
 #include "titles.h"
 #include "text.h"
 #include "gauges.h"
@@ -440,6 +441,8 @@ int main(int argc, char *argv[])
 	res_startup_check(); // a saved resolution far bigger than the monitor starts at 960x540 instead
 	gr_set_mode(Game_screen_mode);
 
+	vr_startup();	// -OpenVR
+
 	// Load the palette stuff. Returns non-zero if error.
 	con_printf(CON_DEBUG, "Initializing palette system...\n" );
 	gr_use_palette_table(D2_DEFAULT_PALETTE );
@@ -546,6 +549,7 @@ int main(int argc, char *argv[])
 	show_order_form();
 
 	con_printf( CON_DEBUG, "\nCleanup...\n" );
+	vr_shutdown();
 	close_game();
 	texmerge_close();
 	gamedata_close();

@@ -146,6 +146,16 @@ typedef struct RT_RendererIO
 	// in: the render profile the game is on (file name in assets/render_presets, "" = none yet),
 	// shown at the top of the Save Settings "Save to profile:" popup.
 	char active_profile[64];
+
+	// in: the pilot's own adjustments from the game's Raytracing Options, put on top of the renderer's
+	// values only when they go to the GPU, so the renderer window and the profiles keep their plain
+	// values. Scales are 0..1 of the renderer's value; offsets only ever darken. Off until pilot_set.
+	bool  pilot_set;
+	float pilot_bloom, pilot_sharpen, pilot_vignette, pilot_specular, pilot_roughness;
+	float pilot_exposure; // added, -2..0
+	float pilot_gamma;    // added, 0..1 (higher gamma = darker)
+	float pilot_surface_glow;            // the faint self-glow, as a strength (0.15 = as authored), capped by surface_glow
+	float pilot_light_glow, pilot_effect_glow; // 0..1 of the renderer's light_glow / effect_glow
 } RT_RendererIO;
 
 static char g_rt_texture_format_bpp[] =

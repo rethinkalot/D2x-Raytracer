@@ -686,6 +686,14 @@ float2 GetRotatedUVs(uint orient, float2 uv)
 	}
 }
 
+// Wall overlays with soft alpha (a shot Z monitor's sparks and broken glass, decal edges): the
+// overlay's material is picked for every pixel it covers at all, so faint pixels came out as solid
+// blocks. GetHitMaterialAndUVs leaves the wall texture and the overlay's alpha here, and the
+// shading (primary_ray.hlsli) blends the overlay over the wall by that alpha.
+static uint   g_hit_base_material = 0xFFFFFFFF;
+static float2 g_hit_base_uv = float2(0, 0);
+static float  g_hit_overlay_alpha = 1.0;
+
 void GetHitMaterialAndUVs(InstanceData instance_data, RT_Triangle hit_triangle, float2 barycentrics, inout uint material_index, inout float2 uv, inout float3 normal, inout float3 tangent)
 {
 	// Figure out the materials and apply potential debug material override
@@ -707,7 +715,10 @@ void GetHitMaterialAndUVs(InstanceData instance_data, RT_Triangle hit_triangle, 
 
 	uv = GetHitAttribute(uvs, barycentrics) + uvofs;
 	float2 uv_rotated = GetRotatedUVs(orient, uv);
-	
+	g_hit_base_material = material_index;
+	g_hit_base_uv = uv;
+	g_hit_overlay_alpha = 1.0;
+
 	// -------------------------------------------------------------------------------------
 	// Calculate Normal
 	
@@ -740,6 +751,7 @@ void GetHitMaterialAndUVs(InstanceData instance_data, RT_Triangle hit_triangle, 
 		if (albedo2.a > 0.0)
 		{
 			material_index = material_index2;
+			g_hit_overlay_alpha = albedo2.a;
 			if(orient != 0)
 			{
 				uv = uv_rotated;
@@ -753,6 +765,19 @@ void GetHitMaterialAndUVs(InstanceData instance_data, RT_Triangle hit_triangle, 
 bool IsEnergyEffect(Material material)
 {
 	return (material.flags & RT_MaterialFlag_BlackbodyRadiator) && (material.flags & RT_MaterialFlag_NoCastingShadow);
+}
+
+// Glow sliders: effects, the faint self-glow of glow-mapped surfaces (authored at 0.2 or less),
+// and everything meant to glow (lights, panels, signs, lava). tweak.surface_glow is already the
+// multiplier here (RenderBackend turns the strength into one when it uploads the tweak vars).
+float GlowScale(Material material)
+{
+	if (IsEnergyEffect(material))
+		return tweak.effect_glow;
+	if (material.flags & RT_MaterialFlag_BlackbodyRadiator)
+		return tweak.light_glow;
+	float3 e = UnpackRGBE(material.emissive_factor);
+	return max(e.r, max(e.g, e.b)) <= 0.2001 ? tweak.surface_glow : tweak.light_glow;
 }
 
 bool IsHitTransparent(uint instance_idx, uint primitive_idx, float2 barycentrics, int2 pixel_pos, inout Material material)

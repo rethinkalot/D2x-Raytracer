@@ -60,6 +60,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "weapon.h"
 #include "sounds.h"
 #include "args.h"
+#include "vr.h"
 #include "gameseq.h"
 #include "automap.h"
 #include "text.h"
@@ -75,6 +76,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "songs.h"
 #include "rbaudio.h"
 #include "gamepal.h"
+#include "cockpit3d.h"
 
 #include "multi.h"
 #include "cntrlcen.h"
@@ -94,7 +96,6 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 
 #ifdef OGL
 #include "ogl_init.h"
-#include "cockpit3d.h"
 #endif
 
 #ifdef EDITOR
@@ -203,21 +204,24 @@ void init_cockpit()
 	if (is_observer() && !can_draw_observer_cockpit())
 		PlayerCfg.CurrentCockpitMode = CM_FULL_SCREEN;
 
-#ifdef OGL
+	// 3D cockpit: fall back to full screen if the model can't be loaded
 	if (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D && !cockpit3d_available())
-		PlayerCfg.CurrentCockpitMode = CM_FULL_COCKPIT; // no model: the 2D cockpit
-#else
-	if (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D)
-		PlayerCfg.CurrentCockpitMode = CM_FULL_COCKPIT;
-#endif
+		PlayerCfg.CurrentCockpitMode = CM_FULL_SCREEN;
+
+	// -OpenVR: the 2D cockpit artwork (cockpit, status bar, rear cockpit) has
+	// no place on the floating panel, so VR uses the 3D cockpit instead (full
+	// screen HUD if the model is missing). The guided missile's temporary
+	// big-window switch is left alone. The saved preference is not changed.
+	{
+		extern int BigWindowSwitch;
+		if (vrsys_active() && !BigWindowSwitch &&
+		    (PlayerCfg.CurrentCockpitMode == CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode == CM_STATUS_BAR || PlayerCfg.CurrentCockpitMode == CM_REAR_VIEW))
+			PlayerCfg.CurrentCockpitMode = cockpit3d_available() ? CM_MODEL_3D : CM_FULL_SCREEN;
+	}
 
 	gr_set_current_canvas(NULL);
 
 	switch (PlayerCfg.CurrentCockpitMode) {
-		case CM_MODEL_3D: // the whole screen is the 3D view; the cockpit model is drawn in it
-			game_init_render_sub_buffers(0, 0, SWIDTH, SHEIGHT);
-			break;
-
 		case CM_FULL_COCKPIT:
 			game_init_render_sub_buffers(0, 0, SWIDTH, (SHEIGHT * 2) / 3);
 			break;
@@ -255,6 +259,13 @@ void init_cockpit()
 			game_init_render_sub_buffers(x, y, w, h);
 			break;
 		}
+
+		case CM_MODEL_3D:
+			cockpit3d_reload_config(); // pick up cockpit_3d.cfg edits on every F3
+			// World view centred where the raytracer centres it (1/3 from the
+			// top by default); the cockpit model is drawn over the full screen.
+			game_init_render_sub_buffers(0, 0, SWIDTH, cockpit3d_view_height(SHEIGHT));
+			break;
 	}
 
 	gr_set_current_canvas(NULL);
@@ -578,6 +589,11 @@ void calc_frame_time()
 	//
 	// If we are hopelessly behind (e.g. a long stall), resync rather than
 	// sprinting to catch up.
+	// -OpenVR: SteamVR's WaitGetPoses already paced this frame to the
+	// headset's refresh rate, so the game's own limiter stays out of the way.
+	if (vr_compositor_paced())
+		frame_deadline = 0;
+	else
 	{
 		if (!frame_deadline || frame_deadline < perf_start - period)
 			frame_deadline = perf_start;

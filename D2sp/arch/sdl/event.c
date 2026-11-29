@@ -16,6 +16,7 @@
 #include "args.h"
 
 #include "joy.h"
+#include "vr.h"
 
 extern void key_handler(SDL_KeyboardEvent *event);
 extern void mouse_button_handler(SDL_MouseButtonEvent *mbe);
@@ -176,6 +177,8 @@ void event_send(d_event *event)
 {
 	window *wind;
 	int handled = 0;
+
+	vr_handle_event(event);	// -OpenVR: the "Recenter VR" control works everywhere, menus included
 
 	for (wind = window_get_front(); wind != NULL && !handled; wind = window_get_prev(wind))
 		if (window_is_visible(wind))

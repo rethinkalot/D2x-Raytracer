@@ -13,6 +13,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 #include "ogl_init.h"
 #include "oglprog.h"
 #include "internal.h"
@@ -25,7 +26,7 @@ extern vms_vector Viewer_eye; // render.c, valid during render
 
 static RT_ShieldEffects Shield_fx;
 static GLuint Bubble_prog, Sweep_prog;
-static GLint  Bubble_umat, Bubble_ushield, Bubble_uimpact, Bubble_udir, Bubble_up0, Bubble_up1, Bubble_utime;
+static GLint  Bubble_umat, Bubble_ushield, Bubble_uimpact, Bubble_udir, Bubble_up0, Bubble_up1, Bubble_utime, Bubble_uselfgain;
 static GLint  Sweep_usize, Sweep_up0, Sweep_up1;
 
 #define SHIELD_APOS    0
@@ -56,6 +57,7 @@ static const char *Bubble_fs =
 	"uniform vec4 up0;      // damage, invulnerable, shutdown fade, expiry warning\n"
 	"uniform vec4 up1;      // activation fade, destabilizing, self bubble, charging\n"
 	"uniform float utime;\n"
+	"uniform float uselfgain; // your own bubble, seen from inside: strength (D2_SELF_SHIELD_GAIN)\n"
 	"float sat(float v) { return clamp(v, 0.0, 1.0); }\n"
 	"float flowf(vec3 l, float t) {\n"
 	"  float a = sin(dot(l, vec3(4.1, 2.7, 3.6)) * 2.15 + t * 1.35);\n"
@@ -172,6 +174,7 @@ static const char *Bubble_fs =
 	"  float critical_power = mix(1.0, mix(0.58, 1.30, warning_stutter), destabilizing);\n"
 	"  float scale = visibility * warning_power * critical_power * mix(1.0, 0.85, self_bubble);\n"
 	"  vec3 c = rgb * scale * sat(alpha * mix(scale, 1.0, self_bubble));\n"
+	"  c *= mix(1.0, uselfgain, self_bubble);\n"
 	"  gl_FragColor = vec4(vec3(1.0) - exp(-max(c, vec3(0.0))), 1.0);\n"
 	"}\n";
 
@@ -261,6 +264,7 @@ void ogl_init_shield_prog(void)
 		Bubble_up0     = glGetUniformLocation(Bubble_prog, "up0");
 		Bubble_up1     = glGetUniformLocation(Bubble_prog, "up1");
 		Bubble_utime   = glGetUniformLocation(Bubble_prog, "utime");
+		Bubble_uselfgain = glGetUniformLocation(Bubble_prog, "uselfgain");
 	}
 	Sweep_prog = shield_mk_prog(Sweep_vs, Sweep_fs);
 	if (Sweep_prog)
@@ -314,6 +318,21 @@ static void build_unit_sphere(void)
 	Unit_sphere_ready = 1;
 }
 
+// How strongly your own bubble shows from inside (it was faint, and the 3D
+// cockpit hides most of it): D2_SELF_SHIELD_GAIN, 0.5-8, default 3.
+static float self_shield_gain(void)
+{
+	static float gain = -1.0f;
+	if (gain < 0.0f)
+	{
+		const char *value = getenv("D2_SELF_SHIELD_GAIN");
+		gain = value ? (float)atof(value) : 3.0f;
+		if (!(gain >= 0.5f)) gain = value ? 0.5f : 3.0f;
+		if (gain > 8.0f) gain = 8.0f;
+	}
+	return gain;
+}
+
 void ogl_draw_shield_bubbles(void)
 {
 	static GLfloat pos[SPHERE_VERTS][3], nrm[SPHERE_VERTS][3], view[SPHERE_VERTS][3];
@@ -337,6 +356,7 @@ void ogl_draw_shield_bubbles(void)
 	glUseProgram(Bubble_prog);
 	glUniformMatrix4fv(Bubble_umat, 1, GL_FALSE, mat);
 	glUniform1f(Bubble_utime, Shield_fx.time);
+	glUniform1f(Bubble_uselfgain, self_shield_gain());
 	glEnableVertexAttribArray(SHIELD_APOS);
 	glEnableVertexAttribArray(SHIELD_ANORMAL);
 	glEnableVertexAttribArray(SHIELD_AVIEW);

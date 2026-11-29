@@ -145,6 +145,7 @@ void ReadCmdArgs(void)
 	GameArg.SysNoBorders 		= FindArg("-noborders");
 	GameArg.SysNoMovies 		= FindArg("-nomovies");
 	GameArg.SysNoTitles 		= FindArg("-notitles");
+	GameArg.SysOpenVR 		= FindArg("-OpenVR");
 	GameArg.SysAutoDemo 		= FindArg("-autodemo");
 
 	// Control Options

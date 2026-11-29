@@ -405,7 +405,9 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 	bubble->impact_fade = restarting ? 0.0f : impact_fade;
 	bubble->damage = 1.0f - fraction;
 	bubble->shutdown_fade = invul_ending ? invul_fade : collapse_fade;
-	bubble->self_bubble = pnum == Player_num ? 1.0f : 0.0f;
+	// Seen from inside only while you are looking out of that ship: flying a
+	// guided missile, your own bubble is an ordinary one around the ship.
+	bubble->self_bubble = (pnum == Player_num && Viewer == obj) ? 1.0f : 0.0f;
 	bubble->charging = sp->charge;
 
 	if (invulnerable || invul_ending)

@@ -50,10 +50,11 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "mission.h"
 #include "gameseq.h"
 #include "args.h"
+#include "cockpit3d.h"
+#include "vr.h"
 
 #ifdef OGL
 #include "ogl_init.h"
-#include "cockpit3d.h"
 #endif
 
 extern int LinearSVGABuffer;
@@ -103,7 +104,7 @@ int hud_stack_y(void)
 	// overlap the status bar or message text. In single-player FULL SCREEN
 	// there is no netgame HUD stack at all, so one extra line of clearance is
 	// kept to stop the readout crowding the bottom of the screen.
-	if (PlayerCfg.CurrentCockpitMode == CM_FULL_SCREEN) {
+	if (CM_IS_FULLSCREEN_HUD(PlayerCfg.CurrentCockpitMode)) {
 		if ((Game_mode & GM_MULTI) || (Newdemo_state == ND_STATE_PLAYBACK && Newdemo_game_mode & GM_MULTI))
 			y -= LINE_SPACING * 15;
 		else
@@ -846,7 +847,9 @@ void show_extra_views()
 
 	if (Guided_missile[Player_num] && Guided_missile[Player_num]->type==OBJ_WEAPON && Guided_missile[Player_num]->id==GUIDEDMISS_ID && Guided_missile[Player_num]->signature==Guided_missile_sig[Player_num]) 
 	{
-		if (PlayerCfg.GuidedInBigWindow)
+		if (vrsys_active())
+			;	// -OpenVR: the headset itself flies with the missile (vr_render_eyes); no small window
+		else if (PlayerCfg.GuidedInBigWindow)
 		{
 			RenderingType=6+(1<<4);
 			do_cockpit_window_view(1,Viewer,0,WBU_MISSILE,"SHIP");
@@ -862,7 +865,7 @@ void show_extra_views()
 	else {
 
 		if (Guided_missile[Player_num]) {		//used to be active
-			if (!PlayerCfg.GuidedInBigWindow)
+			if (!PlayerCfg.GuidedInBigWindow && !vrsys_active())
 				do_cockpit_window_view(1,NULL,0,WBU_STATIC,NULL);
 			Guided_missile[Player_num] = NULL;
 		}
@@ -964,12 +967,13 @@ void game_render_frame_mono(int flip)
 
 	gr_set_current_canvas(&Screen_3d_window);
 	
-	if (Guided_missile[Player_num] && Guided_missile[Player_num]->type==OBJ_WEAPON && Guided_missile[Player_num]->id==GUIDEDMISS_ID && Guided_missile[Player_num]->signature==Guided_missile_sig[Player_num] && PlayerCfg.GuidedInBigWindow) {
+	if (Guided_missile[Player_num] && Guided_missile[Player_num]->type==OBJ_WEAPON && Guided_missile[Player_num]->id==GUIDEDMISS_ID && Guided_missile[Player_num]->signature==Guided_missile_sig[Player_num] && PlayerCfg.GuidedInBigWindow && !vrsys_active()) {
 		object *viewer_save = Viewer;
 
 		if (PlayerCfg.CurrentCockpitMode==CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode==CM_REAR_VIEW || PlayerCfg.CurrentCockpitMode==CM_MODEL_3D)
 		{
-			 BigWindowSwitch=PlayerCfg.CurrentCockpitMode==CM_MODEL_3D ? 2 : 1; // 2: back to the 3D cockpit afterwards
+			 // 2 = come back to the 3D cockpit when the guided missile is gone
+			 BigWindowSwitch=PlayerCfg.CurrentCockpitMode==CM_MODEL_3D ? 2 : 1;
 			 force_cockpit_redraw=1;
 			 PlayerCfg.CurrentCockpitMode=CM_STATUS_BAR;
 			 return;
@@ -1006,7 +1010,14 @@ void game_render_frame_mono(int flip)
 			return;
 		}
 		update_rendered_data(0, Viewer, Rear_view, 0);
-		render_frame(0, 0);
+		if (!VR_eyes_rendered)	// -OpenVR: the eyes drew the world; the panel only gets the HUD
+			render_frame(0, 0);
+		if (VR_eyes_rendered && vr_guided_view_active())
+		{
+			gr_set_curfont( GAME_FONT );
+			gr_set_fontcolor( BM_XRGB(27,0,0), -1 );
+			gr_printf(0x8000, FSPACY(1), "Guided Missile View");
+		}
 	}
 
 	gr_set_current_canvas(&Screen_3d_window);
@@ -1019,7 +1030,8 @@ void game_render_frame_mono(int flip)
 	if (is_observer() && !can_draw_observer_cockpit()) {
 		// Do not render gauges.
 	} else {
-		if (PlayerCfg.CurrentCockpitMode == CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode == CM_STATUS_BAR || PlayerCfg.CurrentCockpitMode == CM_MODEL_3D)
+		if (PlayerCfg.CurrentCockpitMode == CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode == CM_STATUS_BAR ||
+		    PlayerCfg.CurrentCockpitMode == CM_MODEL_3D)   // 3D cockpit: gauges go onto its screens
 			render_gauges();
 	}
 
@@ -1048,32 +1060,21 @@ void toggle_cockpit()
 	if (Rear_view || Player_is_dead)
 		return;
 
+	// -OpenVR: no 2D cockpit in the headset. F3 swaps between the 3D cockpit
+	// and the full screen HUD only (see init_cockpit).
+	if (vrsys_active())
+		new_mode = (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D || !cockpit3d_available()) ? CM_FULL_SCREEN : CM_MODEL_3D;
+	else
 	switch (PlayerCfg.PreferredCockpitMode)
 	{
 		case CM_FULL_COCKPIT:
 			new_mode = CM_STATUS_BAR;
 			break;
 		case CM_STATUS_BAR:
-#ifdef OGL
-			if (cockpit3d_available()) // same order as the raytracer: status bar, 3D cockpit, full screen
-			{
-				cockpit3d_reload_config(); // edits to cockpit_3d.cfg show on the way in
-				new_mode = CM_MODEL_3D;
-				break;
-			}
-#endif
-			new_mode = CM_FULL_SCREEN;
+			// F3 order: cockpit -> status bar -> 3D cockpit -> full screen
+			new_mode = cockpit3d_available() ? CM_MODEL_3D : CM_FULL_SCREEN;
 			break;
 		case CM_MODEL_3D:
-#ifdef OGL
-			if (!cockpit3d_flat() && cockpit3d_flat_available()) // model -> flat picture (DMAX's look) -> full screen
-			{
-				cockpit3d_set_flat(1);
-				new_mode = CM_MODEL_3D;
-				break;
-			}
-			cockpit3d_set_flat(0);
-#endif
 			new_mode = CM_FULL_SCREEN;
 			break;
 		case CM_FULL_SCREEN:
@@ -1141,6 +1142,10 @@ void update_cockpits()
 			case CM_LETTERBOX:
 				gr_set_current_canvas(NULL);
 				break;
+
+			case CM_MODEL_3D:
+				// Drawn as part of the 3D scene, see render_frame()
+				break;
 		}
 	}
 
@@ -1164,6 +1169,7 @@ void game_render_frame()
 {
 	set_screen_mode( SCREEN_GAME );
 	play_homing_warning();
+	vr_render_eyes();	// -OpenVR: both headset eyes first, then the desktop view as usual
 	game_render_frame_mono(GameArg.DbgUseDoubleBuffer);
 }
 

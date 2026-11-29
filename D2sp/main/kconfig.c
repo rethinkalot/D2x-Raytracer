@@ -345,6 +345,16 @@ static kc_item kc_observer_controls[NUM_OBSERVER_CONTROLS * NUM_OBSERVER_BINDING
 	{ 17,  0,148,276, 26, -1, -1, -1, -1, "", BT_MOUSE_BUTTON, 255, NULL, 0, NULL },
 };
 
+// Controls > Customize VR Controls: one action, laid out like the observer page.
+static kc_item kc_vr_controls[3 * NUM_VR_RECENTER_BINDINGS] = {
+	{  0,  8, 68, 86, 26, -1, -1, -1, -1, "Recenter VR", BT_KEY, 255, NULL, 0, NULL },
+	{  1,  0, 68,131, 26, -1, -1, -1, -1, "", BT_KEY, 255, NULL, 0, NULL },
+	{  2,  0, 68,165, 26, -1, -1, -1, -1, "", BT_JOY_BUTTON, 255, NULL, 0, NULL },
+	{  3,  0, 68,201, 26, -1, -1, -1, -1, "", BT_JOY_BUTTON, 255, NULL, 0, NULL },
+	{  4,  0, 68,236, 26, -1, -1, -1, -1, "", BT_MOUSE_BUTTON, 255, NULL, 0, NULL },
+	{  5,  0, 68,276, 26, -1, -1, -1, -1, "", BT_MOUSE_BUTTON, 255, NULL, 0, NULL },
+};
+
 void kc_drawitem( kc_item *item, int is_current );
 void kc_change_key( kc_menu *menu, d_event *event, kc_item * item );
 void kc_change_joybutton( kc_menu *menu, d_event *event, kc_item * item );
@@ -565,14 +575,15 @@ void kconfig_draw(kc_menu *menu)
 
 		gr_string( FSPACX(272), FSPACY(38), "OR" );
 	}
-	else if ( menu->items == kc_observer_controls )
+	else if ( menu->items == kc_observer_controls || menu->items == kc_vr_controls )
 	{
+		const int rows = (menu->items == kc_vr_controls) ? 1 : NUM_OBSERVER_CONTROLS;
 		gr_set_fontcolor( BM_XRGB(31,27,6), -1 );
 		gr_setcolor( BM_XRGB(31,27,6) );
 		gr_string( FSPACX(109), FSPACY(43), "KEYBOARD" );
 		gr_string( FSPACX(181), FSPACY(43), "JOYSTICK" );
 		gr_string( FSPACX(261), FSPACY(43), "MOUSE" );
-		for (i = 0; i < NUM_OBSERVER_CONTROLS; i++)
+		for (i = 0; i < rows; i++)
 		{
 			int y = 68 + i * 40;
 			int j;
@@ -737,6 +748,9 @@ int kconfig_key_command(window *wind, d_event *event, kc_menu *menu)
 					menu->items[i].value=DefaultKeySettingsD2X[i];
 			if ( menu->items==kc_observer_controls )
 				for(i=0;i<NUM_OBSERVER_CONTROLS*NUM_OBSERVER_BINDING_SLOTS;i++)
+					menu->items[i].value=255;
+			if ( menu->items==kc_vr_controls )
+				for(i=0;i<3*NUM_VR_RECENTER_BINDINGS;i++)
 					menu->items[i].value=255;
 			return 1;
 		case KEY_DELETE:
@@ -959,6 +973,9 @@ int kconfig_handler(window *wind, d_event *event, kc_menu *menu)
 				for (i = 0; i < NUM_OBSERVER_CONTROLS * NUM_OBSERVER_BINDING_SLOTS; i++)
 					PlayerCfg.ObserverControlSettings[(i % NUM_OBSERVER_BINDING_SLOTS) / NUM_OBSERVER_BINDINGS_PER_ACTION]
 						[(i / NUM_OBSERVER_BINDING_SLOTS) * NUM_OBSERVER_BINDINGS_PER_ACTION + (i % NUM_OBSERVER_BINDINGS_PER_ACTION)] = kc_observer_controls[i].value;
+			if (menu->items == kc_vr_controls)
+				for (i = 0; i < 3 * NUM_VR_RECENTER_BINDINGS; i++)
+					PlayerCfg.VRRecenterSettings[i / NUM_VR_RECENTER_BINDINGS][i % NUM_VR_RECENTER_BINDINGS] = kc_vr_controls[i].value;
 
 			d_free(menu);
 			
@@ -1222,6 +1239,11 @@ void kconfig(int n, char * title)
 					[(i / NUM_OBSERVER_BINDING_SLOTS) * NUM_OBSERVER_BINDINGS_PER_ACTION + (i % NUM_OBSERVER_BINDINGS_PER_ACTION)];
 			kconfig_sub(kc_observer_controls, NUM_OBSERVER_CONTROLS * NUM_OBSERVER_BINDING_SLOTS, title);
 			break;
+		case 5:
+			for (int i = 0; i < 3 * NUM_VR_RECENTER_BINDINGS; i++)
+				kc_vr_controls[i].value = PlayerCfg.VRRecenterSettings[i / NUM_VR_RECENTER_BINDINGS][i % NUM_VR_RECENTER_BINDINGS];
+			kconfig_sub(kc_vr_controls, 3 * NUM_VR_RECENTER_BINDINGS, title);
+			break;
 		default:
 			Int3();
 			return;
@@ -1259,6 +1281,38 @@ int kconfig_observer_action(d_event *event)
 		}
 
 	return OBSERVER_CONTROL_NONE;
+}
+
+// 1 if this event is one of the "Recenter VR" bindings.
+int kconfig_vr_recenter_event(d_event *event)
+{
+	int device, binding, pressed;
+
+	if (event->type == EVENT_KEY_COMMAND)
+	{
+		device = 0;
+		pressed = event_key_get_raw(event);
+	}
+	else if (event->type == EVENT_JOYSTICK_BUTTON_DOWN && (PlayerCfg.ControlType & CONTROL_USING_JOYSTICK))
+	{
+		device = 1;
+		pressed = event_joystick_get_button(event);
+	}
+	else if (event->type == EVENT_MOUSE_BUTTON_DOWN && (PlayerCfg.ControlType & CONTROL_USING_MOUSE))
+	{
+		device = 2;
+		pressed = event_mouse_get_button(event);
+	}
+	else
+		return 0;
+
+	for (binding = 0; binding < NUM_VR_RECENTER_BINDINGS; binding++)
+	{
+		ubyte value = PlayerCfg.VRRecenterSettings[device][binding];
+		if (value != 255 && value == pressed)
+			return 1;
+	}
+	return 0;
 }
 
 int is_key_rotate_event(d_event *event) {
@@ -1541,7 +1595,7 @@ void kconfig_read_controls(d_event *event, int automap_flag)
 					else
 						Controls.mouse_axis[i] = 0;
 				}
-			} else if(PlayerCfg.MouseControlStyle == MOUSE_CONTROL_REBIRTH)  /* Old School Mouse */
+			} else if(PlayerCfg.MouseControlStyle == MOUSE_CONTROL_REBIRTH || PlayerCfg.MouseControlStyle == MOUSE_CONTROL_ENHANCED)  /* Old School Mouse; Enhanced Turning reads the mouse like Rebirth */
 			{
 				event_mouse_get_delta( event, &Controls.raw_mouse_axis[0], &Controls.raw_mouse_axis[1], &Controls.raw_mouse_axis[2] );
 				Controls.mouse_axis[0] = (Controls.raw_mouse_axis[0]*FrameTime)/8;
@@ -1900,42 +1954,68 @@ void kconfig_read_controls(d_event *event, int automap_flag)
     Controls.forward_thrust_time_overrun = 0;
 
     //----------- Clamp values between -FrameTime and FrameTime
-    if (Controls.pitch_time > FrameTime/2 ) {
-        if (overruns & 1 || (!Controls.slide_on_state && Controls.mouse_axis[kc_mouse[13].value])) {
-            Controls.pitch_time_overrun += (Controls.pitch_time - FrameTime/2);
+	// Enhanced Turning (ported from the D2 raytracer): the pitch/heading caps
+	// can be raised for mouse (Enhanced Turning style only) and joystick.
+	// Limit 0 = classic (FrameTime/2 pitch, FrameTime heading), 1..15 = +20%
+	// each (up to 400%), 16 = uncapped. UncappedTurning lifts all of them.
+	{
+#define KC_MOUSE_AXIS(n) (kc_mouse[n].value < 3 ? Controls.mouse_axis[kc_mouse[n].value] : 0)
+#define KC_JOY_AXIS(n) (kc_joystick[n].value < JOY_MAX_AXES ? Controls.joy_axis[kc_joystick[n].value] : 0)
+	const int mouse_heading_limit = PlayerCfg.MouseTurnLimit[0] < 0 ? 0 : PlayerCfg.MouseTurnLimit[0] > 16 ? 16 : PlayerCfg.MouseTurnLimit[0];
+	const int mouse_pitch_limit = PlayerCfg.MouseTurnLimit[1] < 0 ? 0 : PlayerCfg.MouseTurnLimit[1] > 16 ? 16 : PlayerCfg.MouseTurnLimit[1];
+	const int joy_heading_limit = PlayerCfg.JoystickTurnLimit[0] < 0 ? 0 : PlayerCfg.JoystickTurnLimit[0] > 16 ? 16 : PlayerCfg.JoystickTurnLimit[0];
+	const int joy_pitch_limit = PlayerCfg.JoystickTurnLimit[1] < 0 ? 0 : PlayerCfg.JoystickTurnLimit[1] > 16 ? 16 : PlayerCfg.JoystickTurnLimit[1];
+	int pitch_setting = 0, heading_setting = 0;
+	int pitch_uncapped, heading_uncapped;
+	fix pitch_limit, heading_limit;
+	if (PlayerCfg.MouseControlStyle == MOUSE_CONTROL_ENHANCED && !Controls.slide_on_state && KC_MOUSE_AXIS(13)) pitch_setting = mouse_pitch_limit;
+	if ((PlayerCfg.ControlType & CONTROL_USING_JOYSTICK) && !Controls.slide_on_state && KC_JOY_AXIS(13) && joy_pitch_limit > pitch_setting) pitch_setting = joy_pitch_limit;
+	if (PlayerCfg.MouseControlStyle == MOUSE_CONTROL_ENHANCED && !Controls.slide_on_state && !Controls.bank_on_state && KC_MOUSE_AXIS(15)) heading_setting = mouse_heading_limit;
+	if ((PlayerCfg.ControlType & CONTROL_USING_JOYSTICK) && !Controls.slide_on_state && !Controls.bank_on_state && KC_JOY_AXIS(15) && joy_heading_limit > heading_setting) heading_setting = joy_heading_limit;
+	pitch_uncapped = PlayerCfg.UncappedTurning || pitch_setting == 16;
+	heading_uncapped = PlayerCfg.UncappedTurning || heading_setting == 16;
+	pitch_limit = pitch_uncapped ? 0 : fixmuldiv(FrameTime / 2, 10 + pitch_setting * 2, 10);
+	heading_limit = heading_uncapped ? 0 : fixmuldiv(FrameTime, 10 + heading_setting * 2, 10);
+
+    if (Controls.pitch_time > pitch_limit && !pitch_uncapped) {
+        if (overruns & 1 || (!Controls.slide_on_state && KC_MOUSE_AXIS(13))) {
+            Controls.pitch_time_overrun += (Controls.pitch_time - pitch_limit);
             if (Controls.pitch_time_overrun > F1_0 * PlayerCfg.MouseOverrun[1] / 32) {
                 Controls.pitch_time_overrun = F1_0 * PlayerCfg.MouseOverrun[1] / 32;
             }
         }
-        Controls.pitch_time = FrameTime/2;
+        Controls.pitch_time = pitch_limit;
     }
-    if (Controls.heading_time > FrameTime ) {
-        if (overruns & 2 || (!Controls.slide_on_state && !Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value])) {
-            Controls.heading_time_overrun += (Controls.heading_time - FrameTime);
+    if (Controls.heading_time > heading_limit && !heading_uncapped) {
+        if (overruns & 2 || (!Controls.slide_on_state && !Controls.bank_on_state && KC_MOUSE_AXIS(15))) {
+            Controls.heading_time_overrun += (Controls.heading_time - heading_limit);
             if (Controls.heading_time_overrun > F1_0 * PlayerCfg.MouseOverrun[0] / 16) {
                 Controls.heading_time_overrun = F1_0 * PlayerCfg.MouseOverrun[0] / 16;
             }
         }
-        Controls.heading_time = FrameTime;
+        Controls.heading_time = heading_limit;
     }
-    if (Controls.pitch_time < -FrameTime/2 ) {
-        if (overruns & 1 || (!Controls.slide_on_state && Controls.mouse_axis[kc_mouse[13].value])) {
-            Controls.pitch_time_overrun += (Controls.pitch_time + FrameTime/2);
+    if (Controls.pitch_time < -pitch_limit && !pitch_uncapped) {
+        if (overruns & 1 || (!Controls.slide_on_state && KC_MOUSE_AXIS(13))) {
+            Controls.pitch_time_overrun += (Controls.pitch_time + pitch_limit);
             if (Controls.pitch_time_overrun < F1_0 * -PlayerCfg.MouseOverrun[1] / 32) {
                 Controls.pitch_time_overrun = F1_0 * -PlayerCfg.MouseOverrun[1] / 32;
             }
         }
-        Controls.pitch_time = -FrameTime/2;
+        Controls.pitch_time = -pitch_limit;
     }
-    if (Controls.heading_time < -FrameTime ) {
-        if (overruns & 2 || (!Controls.slide_on_state && !Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value])) {
-            Controls.heading_time_overrun += (Controls.heading_time + FrameTime);
+    if (Controls.heading_time < -heading_limit && !heading_uncapped) {
+        if (overruns & 2 || (!Controls.slide_on_state && !Controls.bank_on_state && KC_MOUSE_AXIS(15))) {
+            Controls.heading_time_overrun += (Controls.heading_time + heading_limit);
             if (Controls.heading_time_overrun < F1_0 * -PlayerCfg.MouseOverrun[0] / 16) {
                 Controls.heading_time_overrun = F1_0 * -PlayerCfg.MouseOverrun[0] / 16;
             }
         }
-        Controls.heading_time = -FrameTime;
+        Controls.heading_time = -heading_limit;
     }
+#undef KC_MOUSE_AXIS
+#undef KC_JOY_AXIS
+	}
     if (Controls.vertical_thrust_time > speed_factor * FrameTime ) {
         if (overruns & 4 || (Controls.mouse_axis[kc_mouse[19].value] || (Controls.slide_on_state && Controls.mouse_axis[kc_mouse[13].value]))) {
             Controls.vertical_thrust_time_overrun += (Controls.vertical_thrust_time - speed_factor * FrameTime);
@@ -1954,7 +2034,7 @@ void kconfig_read_controls(d_event *event, int automap_flag)
         }
         Controls.sideways_thrust_time = speed_factor * FrameTime;
     }
-    if (Controls.bank_time > FrameTime ) {
+    if (Controls.bank_time > FrameTime && !PlayerCfg.UncappedTurning) {
         if (overruns & 16 || (Controls.mouse_axis[kc_mouse[21].value] || (Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value]))) {
             Controls.bank_time_overrun += (Controls.bank_time - FrameTime);
             if (Controls.bank_time_overrun > F1_0 * PlayerCfg.MouseOverrun[4] / 16) {
@@ -1990,7 +2070,7 @@ void kconfig_read_controls(d_event *event, int automap_flag)
         }
         Controls.sideways_thrust_time = -speed_factor * FrameTime;
     }
-    if (Controls.bank_time < -FrameTime ) {
+    if (Controls.bank_time < -FrameTime && !PlayerCfg.UncappedTurning) {
         if (overruns & 16 || (Controls.mouse_axis[kc_mouse[21].value] || (Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value]))) {
             Controls.bank_time_overrun += (Controls.bank_time + FrameTime);
             if (Controls.bank_time_overrun < F1_0 * -PlayerCfg.MouseOverrun[4] / 16) {

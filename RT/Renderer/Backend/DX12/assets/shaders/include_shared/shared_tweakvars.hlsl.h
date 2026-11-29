@@ -49,6 +49,9 @@ TWEAK_FLOAT  ("Roughness",                 roughness_scale,           1.0,      
 TWEAK_BOOL   ("Smooth Transparency",       smooth_transparency,       true)  // clean alpha edges instead of noisy dither
 TWEAK_BOOL   ("Lights Cast Shadows",       lights_cast_shadows,       true)  // light textures (is_light) block light
 TWEAK_BOOL   ("Projectiles Cast Shadows",  projectiles_cast_shadows,  true)  // weapon objects block light
+TWEAK_FLOAT  ("Surface Glow Max",          surface_glow,              0.20,     0,    1) // cap for the faint self-glow of glow-mapped textures (authored at 0.15); the game menu stays at or below it
+TWEAK_FLOAT  ("Light Glow",                light_glow,                1.0,      0,    4) // glow of lights, panels, signs, lava (textures authored above 0.2)
+TWEAK_FLOAT  ("Effect Glow",               effect_glow,               1.0,      0,    4) // glow of explosions, sparks, weapon blobs
 TWEAK_FLOAT  ("Override Metallic",         override_metallic,         0,        0,    1)
 TWEAK_FLOAT  ("Override Roughness",        override_roughness,        0.3,      0,    1)
 // ------------------------------------------------------------------------------------------------------------------

@@ -3770,6 +3770,27 @@ void RenderBackend::EndScene()
 			TweakVars* frame_tweakvars = frame->tweak_vars.As<TweakVars>();
 			memcpy(frame_tweakvars, &tweak_vars, sizeof(TweakVars));
 
+			// The pilot's in-game adjustments ride on top of the renderer's values here only
+			// (see RT_RendererIO::pilot_set), never written back to tweak_vars or a profile.
+			if (g_d3d.io.pilot_set)
+			{
+				frame_tweakvars->bloom_amount      *= RT_CLAMP(g_d3d.io.pilot_bloom, 0.0f, 1.0f);
+				frame_tweakvars->sharpen_amount    *= RT_CLAMP(g_d3d.io.pilot_sharpen, 0.0f, 1.0f);
+				frame_tweakvars->vignette_strength *= RT_CLAMP(g_d3d.io.pilot_vignette, 0.0f, 1.0f);
+				frame_tweakvars->specular_scale    *= RT_CLAMP(g_d3d.io.pilot_specular, 0.0f, 1.0f);
+				frame_tweakvars->roughness_scale   *= RT_CLAMP(g_d3d.io.pilot_roughness, 0.0f, 1.0f);
+				frame_tweakvars->exposure = RT_CLAMP(frame_tweakvars->exposure + RT_CLAMP(g_d3d.io.pilot_exposure, -2.0f, 0.0f), -2.0f, 2.0f);
+				frame_tweakvars->gamma    = RT_CLAMP(frame_tweakvars->gamma + RT_CLAMP(g_d3d.io.pilot_gamma, 0.0f, 1.0f), -1.0f, 1.0f);
+				frame_tweakvars->light_glow  *= RT_CLAMP(g_d3d.io.pilot_light_glow, 0.0f, 1.0f);
+				frame_tweakvars->effect_glow *= RT_CLAMP(g_d3d.io.pilot_effect_glow, 0.0f, 1.0f);
+			}
+			// Surface glow: the shaders get a multiplier on the textures' own strength (authored at 0.15).
+			// The pilot's strength (as authored without a pilot) never goes past the renderer's cap.
+			{
+				float surface = g_d3d.io.pilot_set ? g_d3d.io.pilot_surface_glow : 0.15f;
+				frame_tweakvars->surface_glow = RT_CLAMP(surface, 0.0f, tweak_vars.surface_glow) / 0.15f;
+			}
+
 
 			if (g_d3d.upscaling_aa_mode == UPSCALING_AA_MODE_AMD_FSR_2_2)
 			{

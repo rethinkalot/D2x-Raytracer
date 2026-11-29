@@ -9,15 +9,20 @@
     {
       "name": "windows-mingw-base",
       "displayName": "Windows MinGW base",
-      "description": "Shared settings for the MSYS2 MinGW64 toolchain.",
+      "description": "Shared settings for the MSYS2 MinGW64 toolchain at C:/msys64.",
       "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build",
-      "installDir": "${sourceDir}/build/install",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "environment": {
+        "PATH": "C:/msys64/mingw64/bin;$penv{PATH}"
+      },
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "C:/Programs/msys64/mingw64/bin/gcc.exe",
-        "CMAKE_CXX_COMPILER": "C:/Programs/msys64/mingw64/bin/g++.exe",
-        "CMAKE_MAKE_PROGRAM": "C:/Programs/msys64/mingw64/bin/ninja.exe",
+        "CMAKE_C_COMPILER": "C:/msys64/mingw64/bin/gcc.exe",
+        "CMAKE_CXX_COMPILER": "C:/msys64/mingw64/bin/g++.exe",
+        "CMAKE_RC_COMPILER": "C:/msys64/mingw64/bin/windres.exe",
+        "CMAKE_MAKE_PROGRAM": "C:/msys64/mingw64/bin/ninja.exe",
+        "CMAKE_PREFIX_PATH": "C:/msys64/mingw64",
         "DXX_USE_BUNDLED_DEPS": "ON"
       },
       "condition": {

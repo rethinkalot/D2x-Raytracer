@@ -55,6 +55,8 @@
 #include "playsave.h"
 #include "args.h"
 #include "xmodel.h"
+#include "cockpit3d.h"
+#include "vr.h"
 #include "oglprog.h"
 
 //change to 1 for lots of spew.
@@ -76,6 +78,10 @@
 unsigned char *ogl_pal=gr_palette;
 
 int last_width=-1,last_height=-1;
+
+// VR eye passes: off-centre frustum (left, right, bottom, top at near = 1).
+int ogl_vr_frustum_active = 0;
+float ogl_vr_frustum[4];
 int GL_TEXTURE_2D_enabled=-1;
 int GL_texclamp_enabled=-1;
 GLfloat ogl_maxanisotropy = 0;
@@ -251,6 +257,8 @@ void ogl_smash_texture_list_internal(void){
 	}
 
 	xmodel_free_gl_all();
+	cockpit3d_free_gl();
+	vrsys_free_gl();
 
 #ifdef OGL_MERGE
 	ogl_done_prog();
@@ -1176,8 +1184,6 @@ void ogl_set_blending()
 
 GLubyte *pixels = NULL;
 
-float ogl_view_shift = 0.0f; // share of the screen the next 3D frame is moved up (render.c sets it)
-
 void ogl_start_frame(void){
 	#ifdef OGL_MERGE
 	GLfloat mat[16];
@@ -1207,12 +1213,13 @@ void ogl_start_frame(void){
 	glShadeModel(GL_SMOOTH);
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity();//clear matrix
-	if (ogl_view_shift != 0.0f) // 3D cockpit: the view is moved up the screen, like the raytracer's
-		glTranslatef(0.0f, 2.0f * ogl_view_shift, 0.0f);
 #ifdef OGLES
 	perspective(90.0,1.0,0.1,5000.0);   
 #else
-	gluPerspective(90.0,1.0,0.1,5000.0);
+	if (ogl_vr_frustum_active)
+		glFrustum(0.1*ogl_vr_frustum[0], 0.1*ogl_vr_frustum[1], 0.1*ogl_vr_frustum[2], 0.1*ogl_vr_frustum[3], 0.1, 5000.0);
+	else
+		gluPerspective(90.0,1.0,0.1,5000.0);
 #endif
 	glMatrixMode(GL_MODELVIEW);
 	glLoadIdentity();//clear matrix

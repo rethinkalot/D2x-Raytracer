@@ -2219,6 +2219,8 @@ static void gr_show_applying(const char *pack)
 }
 
 static void gr_remember_profile_for_pack(const char *pack, const char *profile);
+static void gr_pilot_pack_save(const char *pack);
+static void gr_pilot_pack_load(const char *pack);
 
 // Graphics menu pack/profile items (built in graphics_config, used by its callback too).
 static char gr_texture_packs[GR_MAX_TEXTURE_PACKS][RT_TEXTURE_PACK_NAME_MAX]; // the menu keeps pointers to these
@@ -2304,12 +2306,17 @@ static void gr_menu_apply(newmenu_item *m)
 	pack_changed = d_stricmp(gr_applied_pack_key, gr_texture_pack_key()) != 0;
 	profile_changed = chosen && d_stricmp(chosen, GameCfg.RenderProfile);
 	if (pack_changed || profile_changed)
+	{
 		gr_show_applying(gr_texture_pack_key());
+		gr_pilot_pack_save(gr_applied_pack_key); // keep what the pilot set on the pack being left
+	}
 
 	// Switches right away (reloads what is on screen); Original only when unchecked.
 	RT_SetTexturePack(GameCfg.UseCustomTextures ? GameCfg.TexturePack : "");
 	if (profile_changed)
 		gr_apply_render_profile(chosen);
+	if (pack_changed || profile_changed)
+		gr_pilot_pack_load(gr_texture_pack_key()); // and bring back what it set on this one
 	if (GameCfg.RenderProfile[0])
 		gr_remember_profile_for_pack(gr_texture_pack_key(), GameCfg.RenderProfile);
 	snprintf(gr_applied_pack_key, sizeof(gr_applied_pack_key), "%s", gr_texture_pack_key());
@@ -2317,29 +2324,105 @@ static void gr_menu_apply(newmenu_item *m)
 
 // Pilot memory: each pilot keeps the texture pack, render profile and Smooth Transparency it last
 // used. Synced into PlayerCfg whenever the pilot file is written, applied when a pilot is selected.
-// Players/<pilot>.rtvars: the full render settings this pilot last played with (its profile's
-// values plus whatever was changed in game). The profile file itself only changes from the renderer.
-static void gr_pilot_settings_path(char *out, size_t out_size)
+// The profile file itself only changes from the renderer.
+
+// Players/<pilot>-<pack>.rtpilot: what this pilot set in Raytracing Options while on that pack.
+// The adjustments (bloom %, exposure offset ...) ride on top of the renderer's values; the on/off
+// choices, FOV and light levels are the pilot's own. Each pack keeps its own set, so switching packs
+// brings back what was last set on that pack.
+static float *rt_pilot_field(const char *key);
+static void rt_pilot_neutral(void);
+static const char *const rt_pilot_int_keys[] = {
+	"enable_pathtracing", "enable_pbr", "upscaling_aa_mode", "amd_fsr2_mode", "screen_flash_mul",
+	"override_materials", "retrace_rays", "smooth_transparency", "lights_cast_shadows", "projectiles_cast_shadows" };
+static const char *const rt_pilot_float_keys[] = {
+	"amd_fsr2_sharpness", "fov", "game_explosion_brightness", "game_weapon_brightness",
+	"game_headlight_brightness", "game_light_brightness" };
+static const char *const rt_pilot_adjust_keys[] = {
+	"bloom_amount", "sharpen_amount", "vignette_strength", "specular_scale", "roughness_scale", "exposure", "gamma",
+	"surface_glow", "light_glow", "effect_glow" };
+
+static void gr_pilot_pack_path(char *out, size_t out_size, const char *pack)
 {
-	snprintf(out, out_size, GameArg.SysUsePlayersDir ? "Players/%.8s.rtvars" : "%.8s.rtvars", Players[Player_num].callsign);
+	snprintf(out, out_size, GameArg.SysUsePlayersDir ? "Players/%.8s-%s.rtpilot" : "%.8s-%s.rtpilot",
+		Players[Player_num].callsign, pack);
+}
+
+static void gr_pilot_pack_save(const char *pack)
+{
+	RT_RendererIO *io = RT_GetRendererIO();
+	RT_Config cfg;
+	char path[128], key[48];
+	size_t k;
+	int iv;
+	float fv;
+	if (!io || !io->config || !Players[Player_num].callsign[0])
+		return;
+	if (!io->pilot_set)
+		rt_pilot_neutral();
+	RT_StoreGameLightKeys(io->config);
+	RT_InitializeConfig(&cfg, &g_thread_arena);
+	for (k = 0; k < RT_ARRAY_COUNT(rt_pilot_int_keys); k++)
+		if (RT_ConfigReadInt(io->config, RT_StringFromCString(rt_pilot_int_keys[k]), &iv))
+			RT_ConfigWriteInt(&cfg, RT_StringFromCString(rt_pilot_int_keys[k]), iv);
+	for (k = 0; k < RT_ARRAY_COUNT(rt_pilot_float_keys); k++)
+		if (RT_ConfigReadFloat(io->config, RT_StringFromCString(rt_pilot_float_keys[k]), &fv))
+			RT_ConfigWriteFloat(&cfg, RT_StringFromCString(rt_pilot_float_keys[k]), fv);
+	for (k = 0; k < RT_ARRAY_COUNT(rt_pilot_adjust_keys); k++)
+	{
+		snprintf(key, sizeof(key), "pilot_%s", rt_pilot_adjust_keys[k]);
+		RT_ConfigWriteFloat(&cfg, RT_StringFromCString(key), *rt_pilot_field(rt_pilot_adjust_keys[k]));
+	}
+	gr_pilot_pack_path(path, sizeof(path), pack);
+	RT_SerializeConfigToFile(&cfg, path);
+}
+
+// Puts this pilot's settings for the pack back on top of what the profile just loaded. A pack the
+// pilot never set anything on starts with no adjustments and the profile's choices.
+static void gr_pilot_pack_load(const char *pack)
+{
+	RT_RendererIO *io = RT_GetRendererIO();
+	RT_Config cfg;
+	char path[128], key[48];
+	size_t k;
+	int iv;
+	float fv;
+	if (!io || !io->config || !Players[Player_num].callsign[0])
+		return;
+	rt_pilot_neutral();
+	gr_pilot_pack_path(path, sizeof(path), pack);
+	RT_InitializeConfig(&cfg, &g_thread_arena);
+	if (!PHYSFSX_exists(path, 0) || !RT_DeserializeConfigFromFile(&cfg, path))
+		return;
+	for (k = 0; k < RT_ARRAY_COUNT(rt_pilot_int_keys); k++)
+		if (RT_ConfigReadInt(&cfg, RT_StringFromCString(rt_pilot_int_keys[k]), &iv))
+			RT_ConfigWriteInt(io->config, RT_StringFromCString(rt_pilot_int_keys[k]), iv);
+	for (k = 0; k < RT_ARRAY_COUNT(rt_pilot_float_keys); k++)
+		if (RT_ConfigReadFloat(&cfg, RT_StringFromCString(rt_pilot_float_keys[k]), &fv))
+			RT_ConfigWriteFloat(io->config, RT_StringFromCString(rt_pilot_float_keys[k]), fv);
+	for (k = 0; k < RT_ARRAY_COUNT(rt_pilot_adjust_keys); k++)
+	{
+		snprintf(key, sizeof(key), "pilot_%s", rt_pilot_adjust_keys[k]);
+		if (RT_ConfigReadFloat(&cfg, RT_StringFromCString(key), &fv))
+			*rt_pilot_field(rt_pilot_adjust_keys[k]) = fv;
+	}
+	if (RT_ConfigReadInt(&cfg, RT_StringLiteral("smooth_transparency"), &iv))
+		PlayerCfg.SmoothTransparency = iv ? 1 : 0;
+	RT_ApplyGameLightKeys(io->config);
+	io->config->last_modified_time = RT_GetHighResTime().value;
 }
 
 void RT_SyncPilotRenderSettings(void)
 {
 	RT_RendererIO *io = RT_GetRendererIO();
 	int smooth;
-	char path[64];
 	PlayerCfg.RTCustomTextures = GameCfg.UseCustomTextures ? 1 : 0;
 	snprintf(PlayerCfg.RTTexturePack, sizeof(PlayerCfg.RTTexturePack), "%s", GameCfg.TexturePack);
 	snprintf(PlayerCfg.RTRenderProfile, sizeof(PlayerCfg.RTRenderProfile), "%s", GameCfg.RenderProfile);
 	if (io && io->config && RT_ConfigReadInt(io->config, RT_StringLiteral("smooth_transparency"), &smooth))
 		PlayerCfg.SmoothTransparency = smooth ? 1 : 0;
 	if (io && io->config && Players[Player_num].callsign[0])
-	{
-		RT_StoreGameLightKeys(io->config); // light levels ride along in the pilot's settings file
-		gr_pilot_settings_path(path, sizeof(path));
-		RT_SerializeConfigToFile(io->config, path);
-	}
+		gr_pilot_pack_save(gr_texture_pack_key()); // this pack's in-game settings for this pilot
 }
 
 void RT_ApplyPilotRenderSettings(void)
@@ -2373,14 +2456,9 @@ void RT_ApplyPilotRenderSettings(void)
 	{
 		gr_apply_render_profile(PlayerCfg.RTRenderProfile);
 	}
-	{
-		// Then the settings this pilot last played with, on top of the profile.
-		char path[64];
-		gr_pilot_settings_path(path, sizeof(path));
-		if (PHYSFSX_exists(path, 0) && RT_DeserializeConfigFromFile(io->config, path))
-			RT_ApplyGameLightKeys(io->config);
-	}
 	RT_ConfigWriteInt(io->config, RT_StringLiteral("smooth_transparency"), PlayerCfg.SmoothTransparency);
+	// Then what this pilot set in game on this pack, on top of the profile (renderer values stay).
+	gr_pilot_pack_load(gr_texture_pack_key());
 	io->config->last_modified_time = RT_GetHighResTime().value;
 	RT_SerializeConfigToFile(io->config, RT_RENDER_SETTINGS_CONFIG_FILE);
 	WriteConfigFile();
@@ -2420,8 +2498,11 @@ static const int rt_fsr_mode_values[6] = { 0, 5, 1, 2, 3, 4 }; // amd_fsr2_mode 
 
 #define RT_SLIDER_STEPS 10 // the menu draws one character per notch: keep them small
 
-// Where a slider's value lives.
-enum { RT_VAL_CONFIG, RT_VAL_EXPLOSION, RT_VAL_WEAPON, RT_VAL_HEADLIGHT, RT_VAL_LEVEL_LIGHTS };
+// Where a slider's value lives. RT_VAL_PILOT_*: the pilot's own adjustment on top of the renderer's
+// value (RT_RendererIO::pilot_*), so the renderer window and profiles keep theirs.
+enum { RT_VAL_CONFIG, RT_VAL_EXPLOSION, RT_VAL_WEAPON, RT_VAL_HEADLIGHT, RT_VAL_LEVEL_LIGHTS,
+       RT_VAL_PILOT_SCALE, RT_VAL_PILOT_ADD, RT_VAL_PILOT_CAP };
+#define RT_IS_PILOT(where) ((where) >= RT_VAL_PILOT_SCALE)
 
 typedef struct RT_MenuSlider
 {
@@ -2448,26 +2529,63 @@ static const float rt_light_notches[] = {
 #define RT_LIGHT_NOTCHES_100 10 // up to 100.0
 
 static RT_MenuSlider rt_sliders[] = {
-	{ "Bloom",             RT_VAL_CONFIG,       "bloom_amount",      0.0f,   0.16f, 1.0f, "%.2f", 16 }, // 0.01 per notch
+	{ "Bloom",             RT_VAL_PILOT_SCALE,  "bloom_amount",      0.0f,    1.0f, 1.0f, "%.2f", 20 }, // 5% of the renderer's per notch
 	{ "Explosion Lights",  RT_VAL_EXPLOSION,    NULL,                0.0f,  160.0f, 1.0f, "%.2f", 0, 0, rt_light_notches, RT_LIGHT_NOTCHES_160 }, // game max 160 (renderer goes to 1000)
 	{ "Weapon Lights",     RT_VAL_WEAPON,       NULL,                0.0f,  160.0f, 1.0f, "%.2f", 0, 0, rt_light_notches, RT_LIGHT_NOTCHES_160 },
-	{ "Exposure",          RT_VAL_CONFIG,       "exposure",         -2.0f,    2.0f, 1.0f, "%.2f" },
-	{ "Specular",          RT_VAL_CONFIG,       "specular_scale",    0.0f,    1.0f, 1.0f, "%.2f" },
-	{ "Roughness",         RT_VAL_CONFIG,       "roughness_scale",   0.0f,    1.0f, 1.0f, "%.2f" },
-	{ "Gamma",             RT_VAL_CONFIG,       "gamma",            -1.0f,    1.0f, 1.0f, "%.2f", 0, 0, NULL, 0, 1 }, // right = brighter
-	{ "Sharpen",           RT_VAL_CONFIG,       "sharpen_amount",    0.0f,    8.0f, 1.0f, "%.2f" },
-	{ "Vignette",          RT_VAL_CONFIG,       "vignette_strength", 0.0f,    1.0f, 1.0f, "%.2f" },
+	{ "Exposure",          RT_VAL_PILOT_ADD,    "exposure",         -2.0f,    0.0f, 1.0f, "%.2f", 20 }, // right = the renderer's, left darker
+	{ "Specular",          RT_VAL_PILOT_SCALE,  "specular_scale",    0.0f,    1.0f, 1.0f, "%.2f", 20 },
+	{ "Roughness",         RT_VAL_PILOT_SCALE,  "roughness_scale",   0.0f,    1.0f, 1.0f, "%.2f", 20 },
+	{ "Gamma",             RT_VAL_PILOT_ADD,    "gamma",             0.0f,    1.0f, 1.0f, "%.2f", 20, 0, NULL, 0, 1 }, // right = the renderer's, left darker
+	{ "Sharpen",           RT_VAL_PILOT_SCALE,  "sharpen_amount",    0.0f,    1.0f, 1.0f, "%.2f", 20 },
+	{ "Vignette",          RT_VAL_PILOT_SCALE,  "vignette_strength", 0.0f,    1.0f, 1.0f, "%.2f", 20 },
 	{ "FOV",               RT_VAL_CONFIG,       "fov",              90.0f,  120.0f, 1.0f, "%.0f", 15 }, // full renderer range, 2 degrees per notch
 	{ "Headlight",         RT_VAL_HEADLIGHT,    NULL,                0.0f,  100.0f, 1.0f, "%.2f", 0, 0, rt_light_notches, RT_LIGHT_NOTCHES_100 },
 	{ "Global Game Lights", RT_VAL_LEVEL_LIGHTS, NULL,                1.0f,   15.0f, 1.0f, "%.2f", 14 }, // 1 per notch
+	{ "Surface Glow",      RT_VAL_PILOT_CAP,    "surface_glow",      0.0f,    0.2f, 1.0f, "%.2f", 20 }, // up to the renderer's cap (hi set when the menu opens)
+	{ "Light Glow",        RT_VAL_PILOT_SCALE,  "light_glow",        0.0f,    1.0f, 1.0f, "%.2f", 20 },
+	{ "Effect Glow",       RT_VAL_PILOT_SCALE,  "effect_glow",       0.0f,    1.0f, 1.0f, "%.2f", 20 },
 };
 enum { RT_S_BLOOM, RT_S_EXPLOSION, RT_S_WEAPON, RT_S_EXPOSURE, RT_S_SPECULAR, RT_S_ROUGHNESS,
        RT_S_GAMMA, RT_S_SHARPEN, RT_S_VIGNETTE, RT_S_FOV, RT_S_HEADLIGHT,
-       RT_S_LIGHT_BRIGHTNESS, RT_S_COUNT };
+       RT_S_LIGHT_BRIGHTNESS, RT_S_SURFACE_GLOW, RT_S_LIGHT_GLOW, RT_S_EFFECT_GLOW, RT_S_COUNT };
+
+// The pilot's adjustment for a renderer setting (RT_RendererIO::pilot_*), NULL if it has none.
+static float *rt_pilot_field(const char *key)
+{
+	RT_RendererIO *io = RT_GetRendererIO();
+	if (!strcmp(key, "bloom_amount"))      return &io->pilot_bloom;
+	if (!strcmp(key, "sharpen_amount"))    return &io->pilot_sharpen;
+	if (!strcmp(key, "vignette_strength")) return &io->pilot_vignette;
+	if (!strcmp(key, "specular_scale"))    return &io->pilot_specular;
+	if (!strcmp(key, "roughness_scale"))   return &io->pilot_roughness;
+	if (!strcmp(key, "exposure"))          return &io->pilot_exposure;
+	if (!strcmp(key, "gamma"))             return &io->pilot_gamma;
+	if (!strcmp(key, "surface_glow"))      return &io->pilot_surface_glow;
+	if (!strcmp(key, "light_glow"))        return &io->pilot_light_glow;
+	if (!strcmp(key, "effect_glow"))       return &io->pilot_effect_glow;
+	return NULL;
+}
+
+// No adjustments: everything exactly as the renderer has it.
+static void rt_pilot_neutral(void)
+{
+	RT_RendererIO *io = RT_GetRendererIO();
+	io->pilot_bloom = io->pilot_sharpen = io->pilot_vignette = io->pilot_specular = io->pilot_roughness = 1.0f;
+	io->pilot_exposure = io->pilot_gamma = 0.0f;
+	io->pilot_surface_glow = 0.15f; // as authored
+	io->pilot_light_glow = io->pilot_effect_glow = 1.0f;
+	io->pilot_set = true;
+}
 
 static float rt_slider_get(const RT_MenuSlider *s)
 {
 	float v = 0.0f;
+	if (RT_IS_PILOT(s->where))
+	{
+		if (!RT_GetRendererIO()->pilot_set)
+			rt_pilot_neutral();
+		return *rt_pilot_field(s->key);
+	}
 	switch (s->where)
 	{
 		case RT_VAL_CONFIG:       RT_ConfigReadFloat(RT_GetRendererIO()->config, RT_StringFromCString(s->key), &v); break;
@@ -2481,6 +2599,13 @@ static float rt_slider_get(const RT_MenuSlider *s)
 
 static void rt_slider_set(const RT_MenuSlider *s, float v)
 {
+	if (RT_IS_PILOT(s->where))
+	{
+		if (!RT_GetRendererIO()->pilot_set)
+			rt_pilot_neutral();
+		*rt_pilot_field(s->key) = v;
+		return;
+	}
 	switch (s->where)
 	{
 		case RT_VAL_CONFIG:       RT_ConfigWriteFloat(RT_GetRendererIO()->config, RT_StringFromCString(s->key), v); break;
@@ -2527,6 +2652,24 @@ static float rt_slider_value(const RT_MenuSlider *s, int notch)
 static void rt_slider_label(RT_MenuSlider *s, float v)
 {
 	char num[24];
+	float base = 0.0f;
+	if (RT_IS_PILOT(s->where))
+		RT_ConfigReadFloat(RT_GetRendererIO()->config, RT_StringFromCString(s->key), &base);
+	if (s->where == RT_VAL_PILOT_SCALE) // "Bloom: 80% (0.08)": share of the renderer's value, and the result
+	{
+		snprintf(s->label, sizeof(s->label), "%s: %d%% (%.2f)", s->name, (int)(v * 100.0f + 0.5f), base * v);
+		return;
+	}
+	if (s->where == RT_VAL_PILOT_CAP) // "Surface Glow: 15% (max 20%)": the strength itself, up to the renderer's cap
+	{
+		snprintf(s->label, sizeof(s->label), "%s: %d%% (max %d%%)", s->name, (int)(v * 100.0f + 0.5f), (int)(base * 100.0f + 0.5f));
+		return;
+	}
+	if (s->where == RT_VAL_PILOT_ADD) // "Exposure: -0.40 (-0.30)": change from the renderer's, and the result
+	{
+		snprintf(s->label, sizeof(s->label), "%s: %+.2f (%.2f)", s->name, v, base + v);
+		return;
+	}
 	snprintf(num, sizeof(num), s->fmt, v);
 	snprintf(s->label, sizeof(s->label), "%s: %s", s->name, num);
 }
@@ -2586,6 +2729,7 @@ static int rt_menu_nitems;
 static int start_values[48];
 static int opt_ignore_materials, opt_raytracing, opt_pbr, opt_flash_mul, opt_retrace_rays;
 static int opt_soft_transparency, opt_lights_shadows, opt_projectile_shadows;
+static int rt_opt_reset = -1, rt_reset_requested;
 
 // Pushes the menu's current values into the renderer and the game right away (only what was
 // changed since the menu opened), and refreshes the value shown in each slider's label.
@@ -2651,6 +2795,11 @@ int raytrace_config_menuset(newmenu *menu, d_event *event, void *userdata)
 			break;
 
 		case EVENT_NEWMENU_SELECTED:
+			if (citem == rt_opt_reset)
+			{
+				rt_reset_requested = 1;
+				return 0;	// close; raytrace_config resets and reopens
+			}
 			if (citem == rt_opt_fsr_mode)
 			{
 				rt_fsr_mode_menu();
@@ -2729,6 +2878,17 @@ void raytrace_config()
 	RT_SLIDER(RT_S_FOV);
 	RT_SLIDER(RT_S_LIGHT_BRIGHTNESS);
 
+	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
+	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = "Glow:"; nitems++;
+	{
+		float cap = 0.2f; // the renderer's Surface Glow Max: the game can't go past it
+		RT_ConfigReadFloat(config, RT_StringLiteral("surface_glow"), &cap);
+		rt_sliders[RT_S_SURFACE_GLOW].hi = cap > 0.0f ? cap : 0.01f;
+	}
+	RT_SLIDER(RT_S_SURFACE_GLOW);
+	RT_SLIDER(RT_S_LIGHT_GLOW);
+	RT_SLIDER(RT_S_EFFECT_GLOW);
+
 
 	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
 	// Flash screen multiplier (Ingame Tools > Miscellaneous): 0 = no screen flash, 1 = normal.
@@ -2747,6 +2907,11 @@ void raytrace_config()
 	RT_CHECK(opt_lights_shadows, "Lights Cast Shadows", "lights_cast_shadows");
 	RT_CHECK(opt_projectile_shadows, "Projectiles Cast Shadows", "projectiles_cast_shadows");
 
+	// Drops what this pilot set on this pack: back to exactly the renderer's / profile's settings.
+	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
+	rt_opt_reset = nitems;
+	m[nitems].type = NM_TYPE_MENU; m[nitems].text = "Reset to Renderer Settings"; nitems++;
+
 #undef RT_CHECK
 #undef RT_SLIDER
 
@@ -2755,12 +2920,26 @@ void raytrace_config()
 		start_values[k] = m[k].value;
 	rt_menu_nitems = nitems;
 
+	rt_reset_requested = 0;
 	newmenu_do1( NULL, "Raytracing Options", nitems, m, raytrace_config_menuset, NULL, 0 );
 
+	if (rt_reset_requested)
+	{
+		char path[128];
+		gr_pilot_pack_path(path, sizeof(path), gr_texture_pack_key());
+		PHYSFS_delete(path);
+		if (GameCfg.RenderProfile[0])
+			gr_apply_render_profile(GameCfg.RenderProfile); // the profile's own choices again
+		rt_pilot_neutral();
+		config->last_modified_time = RT_GetHighResTime().value;
+		raytrace_config(); // reopen showing the renderer's settings
+		return;
+	}
 	if (!rt_menu_any_changed(m))
 		return;
 	rt_menu_apply(m);
 	RT_SerializeConfigToFile(config, RT_RENDER_SETTINGS_CONFIG_FILE);
+	gr_pilot_pack_save(gr_texture_pack_key()); // remembered for this pilot on this pack
 }
 #endif
 
@@ -2900,6 +3079,7 @@ void graphics_config()
 	m[nitems].type=NM_TYPE_MENU;m[nitems].text="VR Graphics";nitems++;
 	opt_gr_raytracemenu = nitems;
 	m[nitems].type = NM_TYPE_MENU; m[nitems].text = "Raytracing Options"; nitems++;
+	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
 #endif
 	opt_gr_brightness = nitems;
 	m[nitems].type = NM_TYPE_SLIDER; m[nitems].text = TXT_BRIGHTNESS; m[nitems].value = gr_palette_get_gamma(); m[nitems].min_value = 0; m[nitems].max_value = 16; nitems++;
@@ -2950,9 +3130,7 @@ void graphics_config()
 #endif
 	opt_gr_fpsindi = nitems;
 	m[nitems].type = NM_TYPE_CHECK; m[nitems].text="FPS Counter"; m[nitems].value = GameCfg.FPSIndicator; nitems++;
-
-	opt_gr_disablecockpit = nitems;
-	m[nitems].type = NM_TYPE_CHECK; m[nitems].text="Disable Cockpit View"; m[nitems].value = PlayerCfg.DisableCockpit; nitems++;
+	// Disable Cockpit View is no longer in the menu (same as D2s); its value stays in the pilot file.
 #ifdef OGL
 	m[opt_gr_texfilt+GameCfg.TexFilt].value=1;
 #endif
@@ -3011,7 +3189,6 @@ void graphics_config()
 #endif
 	GameCfg.GammaLevel = m[opt_gr_brightness].value;
 	GameCfg.FPSIndicator = m[opt_gr_fpsindi].value;
-	PlayerCfg.DisableCockpit = m[opt_gr_disablecockpit].value;
 #ifdef RT_DX12
 	PlayerCfg.ShieldEffects = m[opt_gr_shieldfx].value;
 	gr_menu_apply(m); // pack + profile (Esc applies on the way out)

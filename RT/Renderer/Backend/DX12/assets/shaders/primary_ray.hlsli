@@ -196,6 +196,7 @@ void GetHitGeometryFromRay(RayDesc ray,
 
 			OUT.emissive *= color_mod.rgb;
 			OUT.emissive *= emissive_factor;
+			OUT.emissive *= GlowScale(hit_material);
         }
         else
         {
@@ -377,6 +378,33 @@ void GetHitGeometryFromRay(RayDesc ray,
             OUT.albedo *= color_mod.rgb;
             OUT.emissive *= color_mod.rgb;
             OUT.emissive *= emissive_factor;
+            OUT.emissive *= GlowScale(hit_material);
+
+            // Soft wall overlay: blend it over the wall texture by its alpha (see g_hit_overlay_alpha)
+            if (g_hit_overlay_alpha < 1.0 && g_hit_base_material != 0xFFFFFFFF && g_hit_base_material != OUT.material_index)
+            {
+                Material base_material = g_materials[g_hit_base_material];
+                if (!(base_material.flags & RT_MaterialFlag_BlackbodyRadiator))
+                {
+                    Texture2D tex_base_albedo = GetTextureFromIndex(base_material.albedo_index);
+                    Texture2D tex_base_emissive = GetTextureFromIndex(base_material.emissive_index);
+                    float3 base_albedo, base_emissive;
+                    if (tweak.albedo_sample_linear)
+                    {
+                        base_albedo = SampleTextureAnisotropic(tex_base_albedo, g_sampler_linear_wrap, tex_gradient1, tex_gradient2, g_hit_base_uv).rgb;
+                        base_emissive = SampleTextureAnisotropic(tex_base_emissive, g_sampler_linear_wrap, tex_gradient1, tex_gradient2, g_hit_base_uv).rgb;
+                    }
+                    else
+                    {
+                        base_albedo = SampleTextureAnisotropic(tex_base_albedo, g_sampler_point_wrap, tex_gradient1, tex_gradient2, g_hit_base_uv).rgb;
+                        base_emissive = SampleTextureAnisotropic(tex_base_emissive, g_sampler_point_wrap, tex_gradient1, tex_gradient2, g_hit_base_uv).rgb;
+                    }
+                    base_albedo *= color_mod.rgb;
+                    base_emissive *= color_mod.rgb * UnpackRGBE(base_material.emissive_factor) * GlowScale(base_material);
+                    OUT.albedo = lerp(base_albedo, OUT.albedo, g_hit_overlay_alpha);
+                    OUT.emissive = lerp(base_emissive, OUT.emissive, g_hit_overlay_alpha);
+                }
+            }
 
             // Flickering glow (reactor walls): faint and uneven most of the time, a whitish
             // flash now and then; a new state every couple of frames, each wall out of step.

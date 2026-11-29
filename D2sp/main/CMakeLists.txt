@@ -6,6 +6,8 @@ add_executable (d2x-redux
     bm.c
     cntrlcen.c
     collide.c
+    cockpit3d.c
+    vr.c
     config.c
     console.c
     controls.c
@@ -214,21 +216,76 @@ if(WIN32 AND DXX_USE_BUNDLED_DEPS AND DXX_USE_SDL12_COMPAT AND TARGET SDL2)
     )
 endif()
 if(WIN32 AND DXX_USE_BUNDLED_DEPS AND NOT DXX_USE_SDL12_COMPAT)
-    add_custom_command(TARGET d2x-redux POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/thirdparty/runDependencies/SDL.dll"
-            "$<TARGET_FILE_DIR:d2x-redux>"
-        VERBATIM
-    )
-    foreach(_dxx_runtime_dll IN ITEMS
-            libgcc_s_seh-1.dll
-            libstdc++-6.dll
-            libwinpthread-1.dll)
+    get_filename_component(_dxx_mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    # SDL.dll has to be the one that matches the SDL import library the exe
+    # was linked against. Newer MSYS2 ships SDL 1.2 as sdl12-compat, whose
+    # SDL.dll forwards to SDL2.dll (sdl2-compat) and then SDL3.dll, and whose
+    # headers call exports (SDL_calloc, ...) that the old native SDL.dll in
+    # runDependencies lacks. Copy the toolchain's SDL DLLs (SDL3.dll also
+    # needs libiconv-2.dll) when the import library came from there;
+    # otherwise keep the vendored native SDL.dll.
+    set(_dxx_sdl_dlls "${CMAKE_SOURCE_DIR}/thirdparty/runDependencies/SDL.dll")
+    if(SDL_LIBRARY MATCHES "msys64" AND EXISTS "${_dxx_mingw_bin}/SDL.dll")
+        set(_dxx_sdl_dlls "${_dxx_mingw_bin}/SDL.dll")
+        foreach(_dxx_sdl_extra IN ITEMS SDL2.dll SDL3.dll libiconv-2.dll)
+            if(EXISTS "${_dxx_mingw_bin}/${_dxx_sdl_extra}")
+                list(APPEND _dxx_sdl_dlls "${_dxx_mingw_bin}/${_dxx_sdl_extra}")
+            endif()
+        endforeach()
+    endif()
+    foreach(_dxx_sdl_dll IN LISTS _dxx_sdl_dlls)
         add_custom_command(TARGET d2x-redux POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_SOURCE_DIR}/thirdparty/runDependencies/${_dxx_runtime_dll}"
+                "${_dxx_sdl_dll}"
                 "$<TARGET_FILE_DIR:d2x-redux>"
             VERBATIM
         )
     endforeach()
+    # Copy the MinGW runtime DLLs from the compiler that built the exe, so
+    # they always match it (an older libstdc++ next to a newer-gcc exe fails
+    # at startup). Fall back to the vendored copies if they aren't there.
+    foreach(_dxx_runtime_dll IN ITEMS
+            libgcc_s_seh-1.dll
+            libstdc++-6.dll
+            libwinpthread-1.dll)
+        if(EXISTS "${_dxx_mingw_bin}/${_dxx_runtime_dll}")
+            set(_dxx_runtime_dll_src "${_dxx_mingw_bin}/${_dxx_runtime_dll}")
+        else()
+            set(_dxx_runtime_dll_src "${CMAKE_SOURCE_DIR}/thirdparty/runDependencies/${_dxx_runtime_dll}")
+        endif()
+        add_custom_command(TARGET d2x-redux POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_dxx_runtime_dll_src}"
+                "$<TARGET_FILE_DIR:d2x-redux>"
+            VERBATIM
+        )
+    endforeach()
+endif()
+# 3D cockpit model and textures are loaded from assets/ next to the exe.
+if(OPENGL AND EXISTS "${CMAKE_SOURCE_DIR}/assets")
+    add_custom_command(TARGET d2x-redux POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/assets"
+            "$<TARGET_FILE_DIR:d2x-redux>/assets"
+        VERBATIM
+    )
+endif()
+
+# OpenVR (SteamVR) support, enabled at run time with -OpenVR. Uses the Valve
+# OpenVR SDK in thirdparty/openvr. MinGW links straight against the DLL.
+set(DXX_OPENVR_DIR "${CMAKE_SOURCE_DIR}/thirdparty/openvr")
+if(WIN32 AND OPENGL AND EXISTS "${DXX_OPENVR_DIR}/headers/openvr.h" AND EXISTS "${DXX_OPENVR_DIR}/bin/win64/openvr_api.dll")
+    target_sources(d2x-redux PRIVATE vr_openvr.cpp)
+    target_compile_definitions(d2x-redux PRIVATE DXX_OPENVR)
+    target_include_directories(d2x-redux PRIVATE "${DXX_OPENVR_DIR}/headers")
+    target_link_libraries(d2x-redux PRIVATE "${DXX_OPENVR_DIR}/bin/win64/openvr_api.dll")
+    add_custom_command(TARGET d2x-redux POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DXX_OPENVR_DIR}/bin/win64/openvr_api.dll"
+            "$<TARGET_FILE_DIR:d2x-redux>"
+        VERBATIM
+    )
+    message(STATUS "OpenVR support: enabled (start the game with -OpenVR)")
+else()
+    message(STATUS "OpenVR support: not built (thirdparty/openvr missing)")
 endif()

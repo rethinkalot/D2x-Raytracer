@@ -22,6 +22,11 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 
 void scale_matrix(void);
 
+// VR eye passes set this to replace window aspect + zoom with the eye's
+// own scale (see main/vr.c).
+int g3_scale_override = 0;
+vms_vector g3_scale_override_vec;
+
 //set view from x,y,z & p,b,h, zoom.  Must call one of g3_set_view_*() 
 void g3_set_view_angles(const vms_vector *view_pos,const vms_angvec *view_orient,fix zoom)
 {
@@ -51,7 +56,10 @@ void scale_matrix(void)
 
 	Matrix_scale = Window_scale;
 
-	if (View_zoom <= f1_0) 		//zoom in by scaling z
+	if (g3_scale_override)
+		Matrix_scale = g3_scale_override_vec;
+
+	else if (View_zoom <= f1_0) 		//zoom in by scaling z
 
 		Matrix_scale.z =  fixmul(Matrix_scale.z,View_zoom);
 

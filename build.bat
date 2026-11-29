@@ -25,6 +25,17 @@ set "VCPKG_DEFAULT_TRIPLET=x64-windows-d2rs"
 set "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-d2rs"
 
 cd /d "%ROOT%"
+
+rem Keep what was tuned in the testbench: newer light settings, render profiles and material
+rem files there are pulled back into the source first, so this build ships them and later builds
+rem keep them. gamer.vars is owned by the source (it is reset to the shipped one every build).
+if exist "%DEPLOY%\lights" robocopy "%DEPLOY%\lights" "%ROOT%D2Rsp\lights" /E /XO /NJH /NJS /NDL /NP /NFL
+if errorlevel 8 goto :fail
+if exist "%DEPLOY%\assets\render_presets" robocopy "%DEPLOY%\assets\render_presets" "%ROOT%D2Rsp\assets\render_presets" *.vars /XO /XF gamer.vars .vars /NJH /NJS /NDL /NP /NFL
+if errorlevel 8 goto :fail
+if exist "%DEPLOY%\assets\textures" robocopy "%DEPLOY%\assets\textures" "%ROOT%D2Rsp\assets\textures" *.material /XO /NJH /NJS /NDL /NP /NFL
+if errorlevel 8 goto :fail
+
 cmake --preset %PRESET% -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MAKE_PROGRAM="%T%\ninja\ninja.exe" -DVCPKG_TARGET_TRIPLET=x64-windows-d2rs -DVCPKG_HOST_TRIPLET=x64-windows-d2rs || goto :fail
 cmake --build "out\build\%PRESET%" -- -j10 || goto :fail
 if not exist "%OUT%\descent2.exe" (
@@ -36,6 +47,8 @@ taskkill /F /IM %EXE% >nul 2>&1
 timeout /t 1 /nobreak >nul
 rem Copy game files only; never deletes anything already in the testbench (game data).
 robocopy "%OUT%" "%DEPLOY%" /E /NJH /NJS /NDL /NP /XD CMakeFiles /XF *.cmake *.ninja *.obj *.lib *.exp *.ilk descent2.exe
+if errorlevel 8 goto :fail
+robocopy "%ROOT%D2Rsp\lights" "%DEPLOY%\lights" /E /NJH /NJS /NDL /NP /NFL
 if errorlevel 8 goto :fail
 copy /Y "%OUT%\descent2.exe" "%DEPLOY%\%EXE%" >nul || goto :fail
 echo Confirm Complete

@@ -54,6 +54,7 @@
 #include "game.h"
 #include "pngfile.h"
 #include "oglprog.h"
+#include "vr.h"
 
 #if defined(__APPLE__) && defined(__MACH__)
 #include <OpenGL/glu.h>
@@ -253,8 +254,10 @@ void ogl_swap_buffers_internal(void)
 #ifdef OGLES
 	eglSwapBuffers(eglDisplay, eglSurface);
 #else
+	vr_present();	// -OpenVR: menus/HUD panel to the headset, left-eye mirror into the window
 	gr_fill_present();
 	SDL_GL_SwapBuffers();
+	vr_ui_begin();	// -OpenVR: the next frame's 2D drawing goes to the panel
 #endif
 }
 
@@ -1255,6 +1258,20 @@ void ogl_do_palfx(void)
 
 	glEnableClientState(GL_VERTEX_ARRAY);
 	glEnableClientState(GL_COLOR_ARRAY);
+
+	// -OpenVR: the flash goes over the whole headset view (vr_openvr.cpp)
+	// instead of into the window, where only the menu/HUD panel would show it.
+	if (vr_palfx(do_pal_step, last_r, last_g, last_b))
+	{
+		if (do_pal_step)
+		{
+			glDisableClientState(GL_VERTEX_ARRAY);
+			glDisableClientState(GL_COLOR_ARRAY);
+			glEnable(GL_BLEND);
+			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		}
+		return;
+	}
  
 	if (do_pal_step)
 	{

@@ -312,6 +312,17 @@ if(SDLMIXER)
     target_compile_definitions(dxx_sdl_mixer PRIVATE
         WAV_MUSIC OGG_MUSIC MP3_MUSIC FLAC_MUSIC
     )
+    if(NOT MSVC)
+        # SDL 1.2's SDL_stdinc.h maps SDL_isdigit() and friends straight to the
+        # C library calls without always pulling in their headers. GCC 14+
+        # treats the resulting implicit declarations as errors, so force the
+        # headers in for the SDL_mixer sources only.
+        target_compile_options(dxx_sdl_mixer PRIVATE
+            "SHELL:-include ctype.h"
+            "SHELL:-include stdlib.h"
+            "SHELL:-include string.h"
+        )
+    endif()
     target_include_directories(dxx_sdl_mixer
         PRIVATE "${DXX_THIRDPARTY_ROOT}/sdl-mixer-master/SDL"
         PUBLIC "${DXX_THIRDPARTY_ROOT}/sdl-mixer-master/SDL"

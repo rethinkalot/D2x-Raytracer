@@ -64,11 +64,9 @@ GLuint ogl_mk_prog(const char *vert_src, const char *frag_src) {
 }
 
 #include "../../main/shieldfx_gl.h"
-#include "cockpit3d.h"
 
 void ogl_init_prog() {
 	ogl_init_shield_prog(); // shield bubbles (shieldgl.c)
-	cockpit3d_gl_reset();   // 3D cockpit GL objects are rebuilt on use (cockpit3d.c)
 	ogl_prog_tex2 = ogl_mk_prog("attribute vec3 apos;"
 		"\n attribute vec4 acolor;"
 		"\n attribute vec2 atexcoord;"

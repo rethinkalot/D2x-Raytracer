@@ -51,6 +51,8 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "timer.h"
 #include "effects.h"
 #include "playsave.h"
+#include "cockpit3d.h"
+#include "vr.h"
 #include "config.h"
 #include "shieldfx.h"
 #ifdef OGL
@@ -58,7 +60,6 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #endif
 #ifdef OGL
 #include "ogl_init.h"
-#include "cockpit3d.h"
 #endif
 #include "args.h"
 
@@ -100,17 +101,12 @@ fix Render_zoom = 0x9000;					//the player's zoom factor
 
 // Horizontal FOV (Graphics menu) -> zoom, the same math as the raytracer: vertical FOV from the
 // horizontal one and the screen's shape, zoom = tan(vertical / 2). 90 at 16:9 = stock 0x9000.
-static fix render_fov_zoom(int window_num)
+static fix render_fov_zoom(void)
 {
 	float aspect = 16.0f / 9.0f, h, v;
-	int fov = GameCfg.FOV;
-#ifdef OGL
-	if (window_num == 0 && cockpit3d_fov() > 0) // 3D cockpit: its own FOV (cockpit_3d.cfg gl_cockpit_fov)
-		fov = cockpit3d_fov();
-#endif
 	if (grd_curscreen && grd_curscreen->sc_w > 0 && grd_curscreen->sc_h > 0)
 		aspect = (float)grd_curscreen->sc_w / (float)grd_curscreen->sc_h;
-	h = (float)fov * 3.14159265f / 180.0f;
+	h = (float)GameCfg.FOV * 3.14159265f / 180.0f;
 	v = 2.0f * atanf(tanf(h * 0.5f) / aspect);
 	return fl2f(tanf(v * 0.5f));
 }
@@ -1627,13 +1623,16 @@ fix Zoom_factor=F1_0;
 void render_frame(fix eye_offset, int window_num)
 {
 	int start_seg_num;
+	fix view_zoom = Render_zoom;
+	vms_matrix vr_view;
+	int use_vr_view = 0;
 
 	if (Endlevel_sequence) {
 		render_endlevel_frame(eye_offset);
 		return;
 	}
 
-	if ( Newdemo_state == ND_STATE_RECORDING && eye_offset >= 0 )	{
+	if ( Newdemo_state == ND_STATE_RECORDING && eye_offset >= 0 && !VR_eye_pass )	{
      
       if (RenderingType==0)
    		newdemo_record_start_frame(FrameTime );
@@ -1644,10 +1643,7 @@ void render_frame(fix eye_offset, int window_num)
    //Here:
 
 	start_lighting_frame(Viewer);		//this is for ugly light-smoothing hack
-
-#ifdef OGL
-	ogl_view_shift = window_num == 0 ? cockpit3d_view_shift() : 0.0f;
-#endif
+  
 	g3_start_frame();
 
 	Viewer_eye = Viewer->pos;
@@ -1664,20 +1660,43 @@ void render_frame(fix eye_offset, int window_num)
 		Viewer_eye = Viewer->pos;
 	#endif
 
+	// VR eye: the ship's view (rear view included) with the head pose on top.
+	if (VR_eye_pass && window_num == 0) {
+		vms_matrix vr_base = Viewer->orient;
+		if (Rear_view && (Viewer==get_player_view_object())) {
+			vms_matrix headm;
+			vms_angvec back;
+			back.p = back.b = 0;
+			back.h = 0x7fff;
+			vm_angles_2_matrix(&headm,&back);
+			vm_matrix_x_matrix(&vr_base,&Viewer->orient,&headm);
+		}
+		vr_apply_eye(&vr_base, &Viewer->pos, &vr_view, &Viewer_eye);
+		use_vr_view = 1;
+	}
+
 	start_seg_num = find_point_seg(&Viewer_eye,Viewer->segnum);
 
 	if (start_seg_num==-1)
 		start_seg_num = Viewer->segnum;
 
-	Render_zoom = render_fov_zoom(window_num);
+	Render_zoom = render_fov_zoom();
+	view_zoom = Render_zoom;
 
-	if (Rear_view && (Viewer==get_player_view_object())) {
+	// 3D cockpit: the world uses the same zoom as the original 2D cockpit
+	// (Render_zoom from the FOV slider, in the same top-2/3 window), so the
+	// slider gives an identical world view in both. The cockpit model keeps
+	// its own fixed FOV (gl_cockpit_fov) and does not change with the slider.
+
+	if (use_vr_view) {
+		g3_set_view_matrix(&Viewer_eye,&vr_view,view_zoom);
+	} else if (Rear_view && (Viewer==get_player_view_object())) {
 		vms_matrix headm,viewm;
 		Player_head_angles.p = Player_head_angles.b = 0;
 		Player_head_angles.h = 0x7fff;
 		vm_angles_2_matrix(&headm,&Player_head_angles);
 		vm_matrix_x_matrix(&viewm,&Viewer->orient,&headm);
-		g3_set_view_matrix(&Viewer_eye,&viewm,Render_zoom);
+		g3_set_view_matrix(&Viewer_eye,&viewm,view_zoom);
 	} else	{
 #ifdef JOHN_ZOOM
 		if (keyd_pressed[KEY_RSHIFT] )	{
@@ -1687,9 +1706,9 @@ void render_frame(fix eye_offset, int window_num)
 			Zoom_factor -= FrameTime*4;
 			if (Zoom_factor < F1_0 ) Zoom_factor = F1_0;
 		}
-		g3_set_view_matrix(&Viewer_eye,&Viewer->orient,fixdiv(Render_zoom,Zoom_factor));
+		g3_set_view_matrix(&Viewer_eye,&Viewer->orient,fixdiv(view_zoom,Zoom_factor));
 #else
-		g3_set_view_matrix(&Viewer_eye,&Viewer->orient,Render_zoom);
+		g3_set_view_matrix(&Viewer_eye,&Viewer->orient,view_zoom);
 #endif
 	}
 
@@ -1709,18 +1728,21 @@ void render_frame(fix eye_offset, int window_num)
 	// Shield bubbles on players (same effect as the raytracer), main view only.
 	if (window_num == 0)
 	{
-		shieldfx_frame();
+		// Once per frame: on the desktop view, or on the first VR eye (in VR
+		// the desktop view does not draw the world, so it never gets here).
+		if (VR_eye_pass <= 1)
+			shieldfx_frame();
 		ogl_draw_shield_bubbles();
 	}
-	// 3D cockpit around the player (not while dead: the camera has left the ship)
-	if (window_num == 0 && PlayerCfg.CurrentCockpitMode == CM_MODEL_3D && !Player_is_dead && Viewer->type == OBJ_PLAYER)
-		cockpit3d_draw(Rear_view && Viewer == get_player_view_object());
 #endif
 
+	// 3D cockpit model, main view only. Not while dead: the camera has left
+	// the ship (death cam).
+	// Not while the headset flies a guided missile (VR_guided_view) either.
+	if (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D && window_num == 0 && !Player_is_dead && !eye_offset && !VR_guided_view)
+		cockpit3d_draw();
+
 	g3_end_frame();
-#ifdef OGL
-	ogl_view_shift = 0.0f;
-#endif
 
    //RenderingType=0;
 

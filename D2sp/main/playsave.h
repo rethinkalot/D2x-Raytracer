@@ -33,6 +33,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #define MOUSE_CONTROL_FLIGHT_SIM 1   /* Old School Mouse */
 #define MOUSE_CONTROL_REBIRTH 0
 #define MOUSE_CONTROL_OLDSCHOOL 2
+#define MOUSE_CONTROL_ENHANCED 3   /* Enhanced Turning: Rebirth mouse with raisable turn caps */
 
 typedef struct hli {
 	char	Shortname[9];
@@ -46,6 +47,7 @@ typedef struct player_config
 	ubyte SecondaryOrder[MAX_SECONDARY_WEAPONS+1];
 	ubyte KeySettings[3][MAX_CONTROLS];
 	ubyte ObserverControlSettings[NUM_OBSERVER_BINDING_TYPES][NUM_OBSERVER_BINDING_SLOTS];
+	ubyte VRRecenterSettings[3][NUM_VR_RECENTER_BINDINGS];	// keyboard, joystick, mouse; 255 = unbound (pilot file only)
 	ubyte KeySettingsD2X[MAX_D2X_CONTROLS];
 	int DefaultDifficulty;
 	int AutoLeveling;
@@ -60,6 +62,8 @@ typedef struct player_config
 	int MouseSens[6];
     int MouseOverrun[6];
 	int MouseFSDead;
+	int MouseTurnLimit[2];     // Enhanced Turning mouse caps, X (heading) / Y (pitch): 0 = classic, 1-15 = up to 400%, 16 = uncapped
+	int JoystickTurnLimit[2];  // the same caps for joystick axes
 	int MouseFSIndicator;
 	int PreferredCockpitMode;
 	int CurrentCockpitMode; // Also includes letterbox/rear, which are not persisted in the player profile
@@ -102,6 +106,7 @@ typedef struct player_config
 	int DynLightColor;
 	ubyte DisableCockpit;  /* DisableCockpit */
 	ubyte StickyRearview; /* StickyRearview */
+	ubyte UncappedTurning;     // lift the pitch/heading/bank turn caps for every input (pilot file only)
 	ubyte LastInputWins; // opposite slide/bank: the direction pressed last wins instead of cancelling
 	ubyte SelectAfterFire; /* SelectAfterFire */
 	int maxFps;

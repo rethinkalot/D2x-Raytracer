@@ -57,6 +57,7 @@ typedef struct _control_info {
 #define NUM_OBSERVER_BINDING_SLOTS (NUM_OBSERVER_CONTROLS * NUM_OBSERVER_BINDINGS_PER_ACTION)
 #define NUM_OBSERVER_BINDING_TYPES 3
 #define OBSERVER_CONTROL_SETTINGS_START (MAX_CONTROLS - NUM_OBSERVER_CONTROLS)
+#define NUM_VR_RECENTER_BINDINGS 2      // "Recenter VR": two bindings each for keyboard, joystick and mouse
 
 enum observer_control_action {
 	OBSERVER_CONTROL_NONE,
@@ -69,6 +70,7 @@ extern control_info Controls;
 extern void kconfig_read_controls(d_event *event, int automap_flag);
 extern void kconfig(int n, char *title);
 extern int kconfig_observer_action(d_event *event);
+extern int kconfig_vr_recenter_event(d_event *event);
 
 extern const ubyte DefaultKeySettingsD2X[MAX_D2X_CONTROLS];
 extern const ubyte DefaultKeySettings[3][MAX_CONTROLS];
