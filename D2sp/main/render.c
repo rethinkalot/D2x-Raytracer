@@ -58,6 +58,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #endif
 #ifdef OGL
 #include "ogl_init.h"
+#include "cockpit3d.h"
 #endif
 #include "args.h"
 
@@ -99,12 +100,17 @@ fix Render_zoom = 0x9000;					//the player's zoom factor
 
 // Horizontal FOV (Graphics menu) -> zoom, the same math as the raytracer: vertical FOV from the
 // horizontal one and the screen's shape, zoom = tan(vertical / 2). 90 at 16:9 = stock 0x9000.
-static fix render_fov_zoom(void)
+static fix render_fov_zoom(int window_num)
 {
 	float aspect = 16.0f / 9.0f, h, v;
+	int fov = GameCfg.FOV;
+#ifdef OGL
+	if (window_num == 0 && cockpit3d_fov() > 0) // 3D cockpit: its own FOV (cockpit_3d.cfg gl_cockpit_fov)
+		fov = cockpit3d_fov();
+#endif
 	if (grd_curscreen && grd_curscreen->sc_w > 0 && grd_curscreen->sc_h > 0)
 		aspect = (float)grd_curscreen->sc_w / (float)grd_curscreen->sc_h;
-	h = (float)GameCfg.FOV * 3.14159265f / 180.0f;
+	h = (float)fov * 3.14159265f / 180.0f;
 	v = 2.0f * atanf(tanf(h * 0.5f) / aspect);
 	return fl2f(tanf(v * 0.5f));
 }
@@ -1638,7 +1644,10 @@ void render_frame(fix eye_offset, int window_num)
    //Here:
 
 	start_lighting_frame(Viewer);		//this is for ugly light-smoothing hack
-  
+
+#ifdef OGL
+	ogl_view_shift = window_num == 0 ? cockpit3d_view_shift() : 0.0f;
+#endif
 	g3_start_frame();
 
 	Viewer_eye = Viewer->pos;
@@ -1660,7 +1669,7 @@ void render_frame(fix eye_offset, int window_num)
 	if (start_seg_num==-1)
 		start_seg_num = Viewer->segnum;
 
-	Render_zoom = render_fov_zoom();
+	Render_zoom = render_fov_zoom(window_num);
 
 	if (Rear_view && (Viewer==get_player_view_object())) {
 		vms_matrix headm,viewm;
@@ -1703,9 +1712,15 @@ void render_frame(fix eye_offset, int window_num)
 		shieldfx_frame();
 		ogl_draw_shield_bubbles();
 	}
+	// 3D cockpit around the player (not while dead: the camera has left the ship)
+	if (window_num == 0 && PlayerCfg.CurrentCockpitMode == CM_MODEL_3D && !Player_is_dead && Viewer->type == OBJ_PLAYER)
+		cockpit3d_draw(Rear_view && Viewer == get_player_view_object());
 #endif
 
 	g3_end_frame();
+#ifdef OGL
+	ogl_view_shift = 0.0f;
+#endif
 
    //RenderingType=0;
 

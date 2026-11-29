@@ -134,6 +134,7 @@ void ReadCmdArgs(void)
 		GameArg.SysMaxFPS = MAXIMUM_FPS;
 
 	GameArg.SysHogDir = get_str_arg("-hogdir", NULL);
+	GameArg.SysTextureDir = get_str_arg("-texturedir", NULL);
 	if (GameArg.SysHogDir == NULL)
 		GameArg.SysNoHogDir = FindArg("-nohogdir");
 

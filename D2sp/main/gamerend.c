@@ -53,6 +53,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 
 #ifdef OGL
 #include "ogl_init.h"
+#include "cockpit3d.h"
 #endif
 
 extern int LinearSVGABuffer;
@@ -966,9 +967,9 @@ void game_render_frame_mono(int flip)
 	if (Guided_missile[Player_num] && Guided_missile[Player_num]->type==OBJ_WEAPON && Guided_missile[Player_num]->id==GUIDEDMISS_ID && Guided_missile[Player_num]->signature==Guided_missile_sig[Player_num] && PlayerCfg.GuidedInBigWindow) {
 		object *viewer_save = Viewer;
 
-		if (PlayerCfg.CurrentCockpitMode==CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode==CM_REAR_VIEW)
+		if (PlayerCfg.CurrentCockpitMode==CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode==CM_REAR_VIEW || PlayerCfg.CurrentCockpitMode==CM_MODEL_3D)
 		{
-			 BigWindowSwitch=1;
+			 BigWindowSwitch=PlayerCfg.CurrentCockpitMode==CM_MODEL_3D ? 2 : 1; // 2: back to the 3D cockpit afterwards
 			 force_cockpit_redraw=1;
 			 PlayerCfg.CurrentCockpitMode=CM_STATUS_BAR;
 			 return;
@@ -1000,7 +1001,7 @@ void game_render_frame_mono(int flip)
 		if (BigWindowSwitch)
 		{
 			force_cockpit_redraw=1;
-			PlayerCfg.CurrentCockpitMode=(Rear_view?CM_REAR_VIEW:CM_FULL_COCKPIT);
+			PlayerCfg.CurrentCockpitMode=BigWindowSwitch==2 ? CM_MODEL_3D : (Rear_view?CM_REAR_VIEW:CM_FULL_COCKPIT);
 			BigWindowSwitch=0;
 			return;
 		}
@@ -1018,7 +1019,7 @@ void game_render_frame_mono(int flip)
 	if (is_observer() && !can_draw_observer_cockpit()) {
 		// Do not render gauges.
 	} else {
-		if (PlayerCfg.CurrentCockpitMode == CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode == CM_STATUS_BAR)
+		if (PlayerCfg.CurrentCockpitMode == CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode == CM_STATUS_BAR || PlayerCfg.CurrentCockpitMode == CM_MODEL_3D)
 			render_gauges();
 	}
 
@@ -1053,6 +1054,26 @@ void toggle_cockpit()
 			new_mode = CM_STATUS_BAR;
 			break;
 		case CM_STATUS_BAR:
+#ifdef OGL
+			if (cockpit3d_available()) // same order as the raytracer: status bar, 3D cockpit, full screen
+			{
+				cockpit3d_reload_config(); // edits to cockpit_3d.cfg show on the way in
+				new_mode = CM_MODEL_3D;
+				break;
+			}
+#endif
+			new_mode = CM_FULL_SCREEN;
+			break;
+		case CM_MODEL_3D:
+#ifdef OGL
+			if (!cockpit3d_flat() && cockpit3d_flat_available()) // model -> flat picture (DMAX's look) -> full screen
+			{
+				cockpit3d_set_flat(1);
+				new_mode = CM_MODEL_3D;
+				break;
+			}
+			cockpit3d_set_flat(0);
+#endif
 			new_mode = CM_FULL_SCREEN;
 			break;
 		case CM_FULL_SCREEN:
@@ -1134,7 +1155,7 @@ void update_cockpits()
 		return;
 	}
 
-	if (PlayerCfg.CurrentCockpitMode==CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode==CM_STATUS_BAR)
+	if (PlayerCfg.CurrentCockpitMode==CM_FULL_COCKPIT || PlayerCfg.CurrentCockpitMode==CM_STATUS_BAR || PlayerCfg.CurrentCockpitMode==CM_MODEL_3D)
 		init_gauges();
 
 }

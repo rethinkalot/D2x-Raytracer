@@ -4,10 +4,10 @@ add_library(arch_ogl STATIC
     )
 
 if(OPENGLMERGE)
-   target_sources(arch_ogl PRIVATE oglprog.c shieldgl.c)
+   target_sources(arch_ogl PRIVATE oglprog.c shieldgl.c cockpit3d.c)
 endif()
 
-include_directories(../../include ../include ../../main)
+include_directories(../../include ../include ../../main ../../3d ../../thirdparty/cgltf)
 
 target_compile_definitions(arch_ogl PUBLIC
     DXX_VERSION_MAJORi=${PROJECT_VERSION_MAJOR}

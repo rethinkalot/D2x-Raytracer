@@ -94,6 +94,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 
 #ifdef OGL
 #include "ogl_init.h"
+#include "cockpit3d.h"
 #endif
 
 #ifdef EDITOR
@@ -202,9 +203,21 @@ void init_cockpit()
 	if (is_observer() && !can_draw_observer_cockpit())
 		PlayerCfg.CurrentCockpitMode = CM_FULL_SCREEN;
 
+#ifdef OGL
+	if (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D && !cockpit3d_available())
+		PlayerCfg.CurrentCockpitMode = CM_FULL_COCKPIT; // no model: the 2D cockpit
+#else
+	if (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D)
+		PlayerCfg.CurrentCockpitMode = CM_FULL_COCKPIT;
+#endif
+
 	gr_set_current_canvas(NULL);
 
 	switch (PlayerCfg.CurrentCockpitMode) {
+		case CM_MODEL_3D: // the whole screen is the 3D view; the cockpit model is drawn in it
+			game_init_render_sub_buffers(0, 0, SWIDTH, SHEIGHT);
+			break;
+
 		case CM_FULL_COCKPIT:
 			game_init_render_sub_buffers(0, 0, SWIDTH, (SHEIGHT * 2) / 3);
 			break;

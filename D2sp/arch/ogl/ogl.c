@@ -1176,6 +1176,8 @@ void ogl_set_blending()
 
 GLubyte *pixels = NULL;
 
+float ogl_view_shift = 0.0f; // share of the screen the next 3D frame is moved up (render.c sets it)
+
 void ogl_start_frame(void){
 	#ifdef OGL_MERGE
 	GLfloat mat[16];
@@ -1205,6 +1207,8 @@ void ogl_start_frame(void){
 	glShadeModel(GL_SMOOTH);
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity();//clear matrix
+	if (ogl_view_shift != 0.0f) // 3D cockpit: the view is moved up the screen, like the raytracer's
+		glTranslatef(0.0f, 2.0f * ogl_view_shift, 0.0f);
 #ifdef OGLES
 	perspective(90.0,1.0,0.1,5000.0);   
 #else

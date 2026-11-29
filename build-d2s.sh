@@ -11,4 +11,7 @@ mkdir -p /c/Games/D2x3
 taskkill //F //IM D2x-Redux-Slikenet3.exe >/dev/null 2>&1; sleep 1
 cp -v build/main/d2x-redux.exe /c/Games/D2x3/D2x-Redux-Slikenet3.exe || exit 1
 cp -v build/main/*.dll /c/Games/D2x3/ 2>/dev/null
+# 3D cockpit model (F3): assets/cockpit_prototype.gltf + its .bin and textures
+mkdir -p /c/Games/D2x3/assets
+cp -r assets/cockpit_prototype.gltf assets/hehcockpit.bin assets/salad_cockpit_textures assets/cockpit_hud assets/cockpit_flat.png /c/Games/D2x3/assets/ || exit 1
 echo "Confirm Complete"

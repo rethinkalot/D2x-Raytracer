@@ -93,6 +93,7 @@ void ogl_freebmtexture(grs_bitmap *bm);
 
 void ogl_start_frame(void);
 void ogl_end_frame(void);
+extern float ogl_view_shift; // share of the screen ogl_start_frame moves the 3D view up (3D cockpit)
 void ogl_swap_buffers_internal(void);
 void ogl_set_screen_mode(void);
 void ogl_cache_level_textures(void);

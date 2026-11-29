@@ -42,6 +42,7 @@ typedef struct Arg
 	int SysUseNiceFPS;
 	int SysMaxFPS;
 	char *SysHogDir;
+	char *SysTextureDir;
 	int SysNoHogDir;
 	int SysUsePlayersDir;
 	int SysLowMem;
