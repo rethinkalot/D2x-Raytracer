@@ -119,6 +119,12 @@ static float clampf(float v, float lo, float hi)
 	return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// Pilot setting, and in multiplayer the host's "Allow shield bubbles".
+static int shield_effects_wanted(void)
+{
+	return PlayerCfg.ShieldEffects && (!(Game_mode & GM_MULTI) || Netgame.AllowShieldEffects);
+}
+
 static int effects_enabled(void)
 {
 	static int enabled = -1;
@@ -579,7 +585,7 @@ void shieldfx_frame(void)
 	now = now_seconds();
 	fx.time = (float)fmod(now, 2048.0);
 
-	if (effects_enabled() && PlayerCfg.ShieldEffects && !Endlevel_sequence)
+	if (effects_enabled() && shield_effects_wanted() && !Endlevel_sequence)
 	{
 		// Options > Graphics > Shield Effects
 		if (Game_mode & GM_MULTI)
@@ -605,7 +611,7 @@ float shieldfx_gauge_pulse(void)
 	float shields, fraction, severity, critical_speed, wave, pulse;
 	const float now = (float)fmod(now_seconds(), 2048.0);
 
-	if (!effects_enabled() || !PlayerCfg.ShieldEffects || Player_is_dead)
+	if (!effects_enabled() || !shield_effects_wanted() || Player_is_dead)
 		return 0.0f;
 	if (Players[Player_num].flags & (PLAYER_FLAGS_CLOAKED | PLAYER_FLAGS_INVULNERABLE))
 		return 0.0f;

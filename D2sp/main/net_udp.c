@@ -2928,6 +2928,7 @@ void net_udp_send_game_info(struct _sockaddr sender_addr, ubyte info_upid, ubyte
         if(info_upid == UPID_GAME_INFO) {
             PUT_INTEL_INT(buf + len, netgame_token); len += 4; 
         }
+        buf[len] = Netgame.AllowShieldEffects; len++; // last, so builds without it just ignore it
 
         Assert(len <= sizeof(buf));
 
@@ -3198,6 +3199,11 @@ int net_udp_process_game_info(ubyte *data, int data_len, struct _sockaddr game_a
             con_printf(CON_DEBUG, "Set token %d for UPID_GAME_INFO in net_udp_process_game_info\n", netgame_token); 
         }
 
+        // Host option at the very end; a host without it allows shield bubbles.
+        Netgame.AllowShieldEffects = 1;
+        if (len < data_len) {
+            Netgame.AllowShieldEffects = data[len]; len++;
+        }
         if (len > data_len) {
             char err_mess[200];
             snprintf(err_mess, sizeof(err_mess), "game info size incorrect; received %d, expected %d",  data_len, len);

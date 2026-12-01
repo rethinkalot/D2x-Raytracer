@@ -1525,11 +1525,17 @@ int briefing_handler(window *wind, d_event *event, briefing *br)
 				RT_UpdateMaterialEdges();
 				RT_UpdateMaterialIndices();
 
+				// Briefing robot: its plain basecolour (no lighting, no glow), like the robot movies.
+				RT_RendererIO *briefing_io = RT_GetRendererIO();
+				int briefing_saved_mode = briefing_io->debug_render_mode;
+				briefing_io->debug_render_mode = RT_DebugRenderMode_Albedo;
+
 				RT_EndScene();
 				RT_RasterBlitScene(&top_left_blit, &bottom_right_blit, true);
 
 				RT_EndImguiFrame();
 				RT_EndFrame();
+				briefing_io->debug_render_mode = briefing_saved_mode;
 			}
 #endif
 			break;

@@ -597,6 +597,7 @@ typedef struct netgame_info
 	ubyte						HomingUpdateRate;
 	ubyte						RemoteHitSpark;
 	ubyte						AllowCustomModelsTextures;
+	ubyte AllowShieldEffects; // host: shield bubbles allowed (sent at the very end of the game info)
 	ubyte						ReducedFlash;
 	ubyte						DisableGaussSplash;
 	ubyte						team_color[2];

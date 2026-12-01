@@ -99,6 +99,12 @@ int	N_render_segs;
 
 fix Render_zoom = 0x9000;					//the player's zoom factor
 
+// FOV slider: single player and co-op only. Every other multiplayer mode is standard 90.
+int game_fov(void)
+{
+	return (!(Game_mode & GM_MULTI) || (Game_mode & GM_MULTI_COOP)) ? GameCfg.FOV : 90;
+}
+
 // Horizontal FOV (Graphics menu) -> zoom, the same math as the raytracer: vertical FOV from the
 // horizontal one and the screen's shape, zoom = tan(vertical / 2). 90 at 16:9 = stock 0x9000.
 static fix render_fov_zoom(void)
@@ -106,7 +112,7 @@ static fix render_fov_zoom(void)
 	float aspect = 16.0f / 9.0f, h, v;
 	if (grd_curscreen && grd_curscreen->sc_w > 0 && grd_curscreen->sc_h > 0)
 		aspect = (float)grd_curscreen->sc_w / (float)grd_curscreen->sc_h;
-	h = (float)GameCfg.FOV * 3.14159265f / 180.0f;
+	h = (float)game_fov() * 3.14159265f / 180.0f;
 	v = 2.0f * atanf(tanf(h * 0.5f) / aspect);
 	return fl2f(tanf(v * 0.5f));
 }

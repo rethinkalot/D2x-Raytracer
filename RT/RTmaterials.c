@@ -26,6 +26,7 @@
 // ------------------------------------------------------------------
 
 #include "RTmaterials.h"
+#include "RTtexload.h"
 
 #pragma pack(push, 8)
 
@@ -72,8 +73,123 @@ static int g_rt_last_texture_update_time = 0;
 static char g_rt_texture_pack[RT_TEXTURE_PACK_NAME_MAX]; // "" = Original only
 static bool g_rt_materials_initialized = false;
 
+// File index: the file names in assets/textures/ and in the selected pack folder, listed once
+// (one directory read each) and kept in a hash set, so existence checks don't open files.
+// Paths in any other folder still go through fopen. Rebuilt by RT_FileIndexRebuild().
+static char   **g_fi_slots;
+static uint32_t g_fi_cap;
+static char     g_fi_pack_dir[RT_TEXTURE_PACK_NAME_MAX + 24];  // "assets/textures/<pack>" lowercase, "" = none
+static bool     g_fi_valid;
+
+static uint32_t RT_FiHash(const char *s)
+{
+	uint32_t h = 2166136261u;
+	for (; *s; s++)
+		h = (h ^ (uint8_t)*s) * 16777619u;
+	return h;
+}
+
+static void RT_FiLower(char *dst, size_t size, const char *src)
+{
+	size_t i = 0;
+	for (; src[i] && i + 1 < size; i++)
+	{
+		char c = src[i] == '\\' ? '/' : src[i];
+		dst[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+	}
+	dst[i] = 0;
+}
+
+static void RT_FiInsert(const char *key)
+{
+	uint32_t i = RT_FiHash(key) & (g_fi_cap - 1);
+	while (g_fi_slots[i])
+	{
+		if (!strcmp(g_fi_slots[i], key))
+			return;
+		i = (i + 1) & (g_fi_cap - 1);
+	}
+	g_fi_slots[i] = _strdup(key);
+}
+
+static int RT_FiAddDir(const char *dir, bool insert)
+{
+	char pattern[300], key[300];
+	int count = 0;
+	struct _finddata_t fd;
+	snprintf(pattern, sizeof(pattern), "%s/*", dir);
+	intptr_t find = _findfirst(pattern, &fd);
+	if (find == -1)
+		return 0;
+	do
+	{
+		if (fd.attrib & _A_SUBDIR)
+			continue;
+		count++;
+		if (insert)
+		{
+			char full[300];
+			snprintf(full, sizeof(full), "%s/%s", dir, fd.name);
+			RT_FiLower(key, sizeof(key), full);
+			RT_FiInsert(key);
+		}
+	} while (_findnext(find, &fd) == 0);
+	_findclose(find);
+	return count;
+}
+
+static void RT_FileIndexRebuild(void)
+{
+	if (g_fi_slots)
+	{
+		for (uint32_t i = 0; i < g_fi_cap; i++)
+			free(g_fi_slots[i]);
+		free(g_fi_slots);
+		g_fi_slots = NULL;
+	}
+	g_fi_valid = false;
+	char pack_dir[RT_TEXTURE_PACK_NAME_MAX + 24] = "";
+	if (g_rt_texture_pack[0])
+		snprintf(pack_dir, sizeof(pack_dir), "assets/textures/%s", g_rt_texture_pack);
+	int n = RT_FiAddDir("assets/textures", false) + (pack_dir[0] ? RT_FiAddDir(pack_dir, false) : 0);
+	g_fi_cap = 1024;
+	while (g_fi_cap < (uint32_t)n * 2 + 16)
+		g_fi_cap *= 2;
+	g_fi_slots = calloc(g_fi_cap, sizeof(char *));
+	if (!g_fi_slots)
+		return;  // no index: everything falls back to fopen
+	RT_FiAddDir("assets/textures", true);
+	if (pack_dir[0])
+		RT_FiAddDir(pack_dir, true);
+	RT_FiLower(g_fi_pack_dir, sizeof(g_fi_pack_dir), pack_dir);
+	g_fi_valid = true;
+}
+
 static bool RT_FileExists(const char *path)
 {
+	if (g_fi_valid)
+	{
+		char key[300];
+		RT_FiLower(key, sizeof(key), path);
+		char *slash = strrchr(key, '/');
+		if (slash)
+		{
+			*slash = 0;
+			bool indexed = !strcmp(key, "assets/textures") || (g_fi_pack_dir[0] && !strcmp(key, g_fi_pack_dir));
+			*slash = '/';
+			if (indexed)
+			{
+				uint32_t i = RT_FiHash(key) & (g_fi_cap - 1);
+				while (g_fi_slots[i])
+				{
+					if (!strcmp(g_fi_slots[i], key))
+						return true;
+					i = (i + 1) & (g_fi_cap - 1);
+				}
+				return false;
+			}
+		}
+	}
 	FILE *f = fopen(path, "rb");
 	if (!f)
 		return false;
@@ -191,6 +307,9 @@ static void RT_ParseMaterialDefinitionFile(int bm_index, RT_Material *material, 
 // present in the file change anything, and a blank texture path never replaces one below.
 static void RT_ApplyMaterialFile(const char *material_file, RT_Material *material, RT_MaterialPaths *paths, bool *has_roughness, bool *has_metalness)
 {
+	if (!RT_FileExists(material_file))
+		return;
+
 	RT_Config cfg;
 	RT_InitializeConfig(&cfg, &g_thread_arena);
 
@@ -241,14 +360,8 @@ static void RT_VerifyMaterialTexturesFromPaths(uint16_t bm_index, RT_MaterialPat
 			{
 				char* dds_file = RT_TexturePath(&g_thread_arena, RT_ArenaPrintF(&g_thread_arena, "%s.dds", paths->textures[i]));
 
-				FILE* f = fopen(dds_file, "r");
-
-				if (f)
-				{
-					fclose(f);
-					paths->textures[i];
+				if (RT_FileExists(dds_file))
 					paths_exist->textures[i] = true;
-				}
 			}
 
 			if (!paths_exist->textures[i]) // dds file not found try png
@@ -257,18 +370,114 @@ static void RT_VerifyMaterialTexturesFromPaths(uint16_t bm_index, RT_MaterialPat
 				{
 					char* file = RT_TexturePath(&g_thread_arena, RT_ArenaPrintF(&g_thread_arena, "%s.png", paths->textures[i]));
 
-					FILE* f = fopen(file, "r");
-
-					if (f)
-					{
-						fclose(f);
-						paths->textures[i];
+					if (RT_FileExists(file))
 						paths_exist->textures[i] = true;
-					}
 				}
 			}
 		}
 	}
+}
+
+// ------------------------------------------------------------------
+// Parallel texture prefetch (RTtexload.c). RT_SyncMaterialStates lists the materials it is about to
+// load; when the loop reaches one, that material and the next few are decoded on all CPU cores at
+// once, then RT_LoadMaterialTexturesFromPaths uploads the decoded images instead of decoding them
+// one by one. Anything not prefetched (a DDS, a prediction miss) still loads the old way.
+
+#define RT_PREFETCH_MATERIALS 10
+static uint16_t  g_pf_list[MAX_BITMAP_FILES];  // predicted materials, in loop order
+static int       g_pf_count, g_pf_pos, g_pf_chunk_first = -1, g_pf_chunk_end = -1;
+static RT_TexJob g_pf_jobs[RT_PREFETCH_MATERIALS * RT_MaterialTextureSlot_COUNT];
+static int       g_pf_njobs;
+static double    g_pf_decode_ms;
+static int       g_pf_images;
+static int       g_pf_jobs_total, g_pf_jobs_ok, g_serial_png, g_serial_dds;
+
+static void RT_PrefetchFreeChunk(void)
+{
+	for (int j = 0; j < g_pf_njobs; j++)
+		RT_TexFreeJob(&g_pf_jobs[j]);
+	g_pf_njobs = 0;
+	g_pf_chunk_first = g_pf_chunk_end = -1;
+}
+
+// Same file RT_LoadMaterialTexturesFromPaths would read for this slot, or false if it would use
+// a DDS (left to the serial path) or has no texture name.
+static bool RT_PrefetchPngPath(RT_MaterialPaths *paths, int slot, char *out, size_t out_size)
+{
+	const char *rel = paths->textures[slot];
+	if (!rel[0] || strstr(rel, ".dds"))
+		return false;
+	bool result = false;
+	RT_ArenaMemoryScope(&g_thread_arena)
+	{
+		// a DDS wins in the loader: leave those to the serial path
+		bool has_dds = !strstr(rel, ".png") &&
+			RT_FileExists(RT_TexturePath(&g_thread_arena, RT_ArenaPrintF(&g_thread_arena, "%s.dds", rel)));
+		if (!has_dds)
+		{
+			char *png = strstr(rel, ".png") ? RT_TexturePath(&g_thread_arena, rel)
+			                                : RT_TexturePath(&g_thread_arena, RT_ArenaPrintF(&g_thread_arena, "%s.png", rel));
+			// a missing file stays a job with an empty path: the loader then knows there is nothing to load
+			snprintf(out, out_size, "%s", RT_FileExists(png) ? png : "");
+			result = true;
+		}
+	}
+	return result;
+}
+
+static void RT_PrefetchFor(uint16_t bm_index)
+{
+	while (g_pf_pos < g_pf_count && g_pf_list[g_pf_pos] < bm_index)
+		g_pf_pos++;
+	if (g_pf_pos >= g_pf_count || g_pf_list[g_pf_pos] != bm_index)
+		return;  // not predicted: loads serially
+	if (g_pf_pos >= g_pf_chunk_first && g_pf_pos < g_pf_chunk_end)
+		return;  // already decoded
+	RT_PrefetchFreeChunk();
+	g_pf_chunk_first = g_pf_pos;
+	g_pf_chunk_end = RT_MIN(g_pf_pos + RT_PREFETCH_MATERIALS, g_pf_count);
+	for (int k = g_pf_chunk_first; k < g_pf_chunk_end; k++)
+	{
+		uint16_t bm = g_pf_list[k];
+		for (int slot = 0; slot < RT_MaterialTextureSlot_COUNT; slot++)
+		{
+			RT_TexJob *job = &g_pf_jobs[g_pf_njobs];
+			memset(job, 0, sizeof(*job));
+			if (!RT_PrefetchPngPath(&g_rt_material_paths[bm], slot, job->path, sizeof(job->path)))
+				continue;
+			RT_TextureFormat format = g_rt_material_texture_slot_formats[slot];
+			job->bm_index = bm;
+			job->slot = (unsigned char)slot;
+			job->srgb = format == RT_TextureFormat_RGBA8_SRGB;
+			job->bpp = g_rt_texture_format_bpp[format];
+			job->premultiply = slot == RT_MaterialTextureSlot_Emissive;
+			g_pf_njobs++;
+		}
+	}
+	double t0 = RT_TexNowMs();
+	RT_TexDecodeJobs(g_pf_jobs, g_pf_njobs);
+	g_pf_jobs_total += g_pf_njobs;
+	for (int j = 0; j < g_pf_njobs; j++)
+		if (g_pf_jobs[j].image.pixels) g_pf_jobs_ok++;
+	g_pf_decode_ms += RT_TexNowMs() - t0;
+	RT_TexShowProgress(g_pf_chunk_end, g_pf_count);
+}
+
+// The prefetched image for this slot, if any (pixels may be NULL: the file was missing).
+static bool RT_PrefetchTake(uint16_t bm_index, int slot, RT_Image *out)
+{
+	for (int j = 0; j < g_pf_njobs; j++)
+	{
+		RT_TexJob *job = &g_pf_jobs[j];
+		if (job->bm_index == bm_index && job->slot == slot && !job->taken)
+		{
+			*out = job->image;
+			job->taken = true;  // the caller frees the pixels
+			return true;
+		}
+	}
+	return false;
 }
 
 static int RT_LoadMaterialTexturesFromPaths(uint16_t bm_index, RT_Material *material, RT_MaterialPaths *paths, uint32_t load_mask)
@@ -284,6 +493,27 @@ static int RT_LoadMaterialTexturesFromPaths(uint16_t bm_index, RT_Material *mate
 		{
 			// first try loading the compressed dds version of the file if it exists
 			bool dds_loaded = false, png_loaded = false;
+			RT_Image prefetched = {0};
+			bool have_prefetched = RT_PrefetchTake(bm_index, (int)i, &prefetched);
+			if (have_prefetched)
+			{
+				// decoded in parallel already (no DDS for this slot)
+				if (prefetched.pixels)
+				{
+					png_loaded = true;
+					RT_ArenaMemoryScope(&g_thread_arena)
+					{
+						material->textures[i] = RT_UploadTexture(&(RT_UploadTextureParams) {
+							.image = prefetched,
+							.name  = RT_ArenaPrintF(&g_thread_arena, "Game Texture %hu:%s (source: %s)", bm_index, g_rt_texture_slot_names[i], paths->textures[i]),
+						});
+					}
+					free(prefetched.pixels);
+					textures_reloaded += 1;
+					g_pf_images += 1;
+				}
+			}
+			else
 			RT_ArenaMemoryScope(&g_thread_arena)
 			{
 				RT_TextureFormat format = g_rt_material_texture_slot_formats[i];
@@ -312,6 +542,7 @@ static int RT_LoadMaterialTexturesFromPaths(uint16_t bm_index, RT_Material *mate
 				if (image.pixels)
 				{
 					dds_loaded = true;
+					g_serial_dds++;
 
 					material->textures[i] = RT_UploadTexture(&(RT_UploadTextureParams) {
 						.image = image,
@@ -322,7 +553,7 @@ static int RT_LoadMaterialTexturesFromPaths(uint16_t bm_index, RT_Material *mate
 				}
 			}
 
-			if (!dds_loaded && paths->textures[i][0]) // dds file not loaded try png
+			if (!have_prefetched && !dds_loaded && paths->textures[i][0]) // dds file not loaded try png
 			{
 				RT_ArenaMemoryScope(&g_thread_arena)
 				{
@@ -362,6 +593,7 @@ static int RT_LoadMaterialTexturesFromPaths(uint16_t bm_index, RT_Material *mate
 					if (image.pixels)
 					{
 						png_loaded = true;
+						g_serial_png++;
 
 						material->textures[i] = RT_UploadTexture(&(RT_UploadTextureParams) {
 							.image = image,
@@ -386,9 +618,12 @@ void RT_InitAllBitmaps(void)
 	// the indirection of the Textures / ObjBitmaps / ObjBitmapPtrs arrays.
 	// - Daniel 01/03/2023
 
+	double init_t0 = RT_TexNowMs();
+	remove("texload.log");  // texture load timings: a fresh file each launch
 	// The pack picked in Graphics > Use Custom Textures (descent.cfg), layered over Original.
 	snprintf(g_rt_texture_pack, sizeof(g_rt_texture_pack), "%s", GameCfg.UseCustomTextures ? GameCfg.TexturePack : "");
 	con_printf(CON_NORMAL, "Texture pack: %s\n", g_rt_texture_pack[0] ? g_rt_texture_pack : "Original only");
+	RT_FileIndexRebuild();
 
 	// define a list of textures that always need to be loaded (sprites for example that can spawn at anytime)
 	char texture_always_load_list[][13] = //{"none"};
@@ -618,7 +853,16 @@ void RT_InitAllBitmaps(void)
 		}
 
 	}
+	double init_scan_ms = RT_TexNowMs() - init_t0;
 	RT_SyncMaterialStates();
+	{
+		FILE *tl = fopen("texload.log", "a");
+		if (tl)
+		{
+			fprintf(tl, "startup: material scan %.0f ms, first texture sync %.0f ms\n", init_scan_ms, RT_TexNowMs() - init_t0 - init_scan_ms);
+			fclose(tl);
+		}
+	}
 
 	piggy_bitmap_page_out_all();
 
@@ -712,6 +956,7 @@ int RT_ReloadMaterials(void)
 	// Function loads bitmaps changed during runtime
 
 	int textures_reloaded = 0;
+	RT_FileIndexRebuild();  // new or removed files since the last look
 
 	for (uint16_t bm_index = 1; bm_index < MAX_BITMAP_FILES; bm_index++)
 	{
@@ -830,6 +1075,23 @@ void RT_SyncMaterialStates(void)
 #endif
 	}
 
+	// Materials this sync is about to load (same rule as the load branch below). Only a prediction,
+	// used to decode their PNGs in parallel batches; the loop itself decides as before.
+	double sync_t0 = RT_TexNowMs();
+	RT_FileIndexRebuild();  // picks up files added since the last sync
+	int sync_loaded = 0;
+	g_pf_count = g_pf_pos = 0; g_pf_decode_ms = 0; g_pf_images = 0; g_pf_jobs_total = g_pf_jobs_ok = g_serial_png = g_serial_dds = 0;
+	RT_PrefetchFreeChunk();
+	for (int bm = 1; bm < MAX_BITMAP_FILES; bm++)
+	{
+		RT_Material *m = &g_rt_materials[bm];
+		if (is_gauge[bm] || bitmap_is_custom(bm))
+			continue;
+		if ((m->always_load_texture || m->texture_load_state_next == RT_MaterialTextureLoadState_Loaded) &&
+			m->texture_load_state != RT_MaterialTextureLoadState_Loaded)
+			g_pf_list[g_pf_count++] = (uint16_t)bm;
+	}
+
 	// disable hires material if it is customized
 	for (int bm_index = 1; bm_index < MAX_BITMAP_FILES; bm_index++)
 		if (bitmap_is_custom(bm_index) &&
@@ -908,6 +1170,8 @@ void RT_SyncMaterialStates(void)
 			if ((material->always_load_texture && material->texture_load_state == RT_MaterialTextureLoadState_Unloaded) || (material->texture_load_state == RT_MaterialTextureLoadState_Unloaded && material->texture_load_state_next == RT_MaterialTextureLoadState_Loaded ) )
 			{
 				// Load the material
+				RT_PrefetchFor(bm_index);  // decodes this material and the next few in parallel
+				sync_loaded++;
 
 				RT_ArenaMemoryScope(&g_thread_arena)
 				{
@@ -1048,6 +1312,25 @@ void RT_SyncMaterialStates(void)
 	if (upd)
 		RT_Flush();
 
+	RT_PrefetchFreeChunk();  // anything predicted but not used
+	if (sync_loaded || RT_TexNowMs() - sync_t0 > 100)
+	{
+		double total_ms = RT_TexNowMs() - sync_t0;
+		con_printf(CON_NORMAL, "Textures: %d materials, %d images in %.0f ms (decode %.0f ms on %d threads)\n",
+			sync_loaded, g_pf_images, total_ms, g_pf_decode_ms, RT_TexWorkerCount() + 1);
+		FILE *tl = fopen("texload.log", "a");  // the game log is buffered; this line is always on disk
+		if (tl)
+		{
+			time_t now = time(NULL);
+			char stamp[32];
+			strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", localtime(&now));
+			fprintf(tl, "%s  pack '%s': %d materials, %d images in %.0f ms (decode %.0f ms on %d threads; %d serial)\n",
+				stamp, g_rt_texture_pack[0] ? g_rt_texture_pack : "Original", sync_loaded, g_pf_images, total_ms,
+				g_pf_decode_ms, RT_TexWorkerCount() + 1, g_serial_png + g_serial_dds);
+			fclose(tl);
+		}
+	}
+
 	//piggy_bitmap_page_out_all();
 }
 
@@ -1067,6 +1350,7 @@ void RT_SetTexturePack(const char *name)
 		return;
 	snprintf(g_rt_texture_pack, sizeof(g_rt_texture_pack), "%s", name);
 	con_printf(CON_NORMAL, "Texture pack: %s\n", g_rt_texture_pack[0] ? g_rt_texture_pack : "Original only");
+	RT_FileIndexRebuild();
 
 	if (!g_rt_materials_initialized)
 		return; // RT_InitAllBitmaps reads it

@@ -13,6 +13,20 @@ One pilot can fly path-traced and the other classic OpenGL, in the same game. Bo
 
 ---
 
+## 🆕 Latest (Nov 30)
+
+- **Fast texture loading:** a file index replaces an `fopen` per texture check, and PNGs decode on all CPU cores, with "Loading textures... N/M" while it runs. Each load writes a line to `texload.log`.
+- **Window title** comes from the exe name.
+- **Briefing robots** are drawn in their plain base colour (no lighting or glow), like the robot movies.
+- **HD menus ship with the source:**
+  - `D2Rsp/Data/*.dxa`: XD1D2_HUD, scoresb, and XHDMENUS with the HD fonts and titles. `build.bat` copies them into the game's `Data`.
+  - The title and menu are the 2560x1440 descentb/menub PNGs. The old ones are kept as `*-a.png`.
+- **Texture packs** (RTXRethink, RTXDmax) aren't in git. They ship separately in `DescentSharedTexture/- D2RayTracer`.
+  - Pack fixes: HD reticle, HD versions where they existed, low-res leftovers upscaled, HD glow maps for signs (borders stay visible), robots no longer glow (lamps only plus a faint self-light), and the door13 pink fixed.
+- **Twin repo:** [D1x-Raytracer](https://github.com/rethinkalot/D1x-Raytracer) is the same setup for Descent 1.
+
+---
+
 ## 🤝 Crossplay: how the two builds fit together
 
 | | D2X Raytracer | D2X-Redux SLikeNet |

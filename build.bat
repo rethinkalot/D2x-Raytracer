@@ -50,6 +50,9 @@ robocopy "%OUT%" "%DEPLOY%" /E /NJH /NJS /NDL /NP /XD CMakeFiles /XF *.cmake *.n
 if errorlevel 8 goto :fail
 robocopy "%ROOT%D2Rsp\lights" "%DEPLOY%\lights" /E /NJH /NJS /NDL /NP /NFL
 if errorlevel 8 goto :fail
+rem Add-on data that ships with the source (HD menus/fonts/briefing, HUD); the game's own HOG/PIG/HAM are not in it.
+if exist "%ROOT%D2Rsp\Data" robocopy "%ROOT%D2Rsp\Data" "%DEPLOY%\Data" *.dxa /NJH /NJS /NDL /NP /NFL
+if errorlevel 8 goto :fail
 copy /Y "%OUT%\descent2.exe" "%DEPLOY%\%EXE%" >nul || goto :fail
 echo Confirm Complete
 exit /b 0

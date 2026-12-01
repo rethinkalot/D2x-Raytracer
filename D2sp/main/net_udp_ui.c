@@ -94,6 +94,7 @@ static int opt_original_d1_weapons, opt_born_with_burner, opt_allow_marker_view;
 static int opt_homing_update_rate;
 static int opt_remote_hit_spark;
 static int opt_allow_custom_models_textures;
+static int opt_allow_shield_effects;
 static int opt_reduced_flash;
 static int opt_disable_gauss_splash;
 static int opt_gauss_duplicating, opt_gauss_depleting, opt_gauss_steady_recharge, opt_gauss_steady_respawn;
@@ -129,9 +130,9 @@ void net_udp_more_game_options ()
 	char PrimDupText[80],SecDupText[80],SecCapText[80]; 
 	char HomingUpdateRateText[80];
 #ifdef USE_TRACKER
-	newmenu_item m[52];
+	newmenu_item m[53];
 #else
-	newmenu_item m[51];
+	newmenu_item m[52];
 #endif
 
 	snprintf(packstring,sizeof(char)*4,"%d",Netgame.PacketsPerSec);
@@ -277,6 +278,8 @@ void net_udp_more_game_options ()
 
 	opt_allow_custom_models_textures=opt;
 	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Allow custom models and textures"; m[opt].value = Netgame.AllowCustomModelsTextures; opt++;
+	opt_allow_shield_effects=opt;
+	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Allow shield bubbles"; m[opt].value = Netgame.AllowShieldEffects; opt++;
 
 	opt_reduced_flash=opt;
 	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Reduced flash effects"; m[opt].value = Netgame.ReducedFlash; opt++;
@@ -344,6 +347,7 @@ menu:
 	Netgame.HomingUpdateRate = m[opt_homing_update_rate].value + 20;
 	Netgame.RemoteHitSpark = m[opt_remote_hit_spark].value;
 	Netgame.AllowCustomModelsTextures = m[opt_allow_custom_models_textures].value;
+	Netgame.AllowShieldEffects = m[opt_allow_shield_effects].value;
 	Netgame.ReducedFlash = m[opt_reduced_flash].value;
 	Netgame.DisableGaussSplash = m[opt_disable_gauss_splash].value;
 	Netgame.NewSpawnAlgorithm = m[opt_spawn_algorithm].value;
@@ -670,6 +674,7 @@ void netgame_set_defaults(void)
 	Netgame.HomingUpdateRate = 25;
 	Netgame.RemoteHitSpark = 0;
 	Netgame.AllowCustomModelsTextures = 0;
+	Netgame.AllowShieldEffects = 1;
 	Netgame.ReducedFlash = 0;
 	Netgame.DisableGaussSplash = 0;
 	Netgame.Allow_marker_view = 0;

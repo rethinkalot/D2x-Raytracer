@@ -10,6 +10,7 @@
 #include "wall.h"
 #include "automap.h"
 #include "render.h"
+#include "RTtexload.h"
 
 // ------------------------------------------------------------------
 // RT includes
@@ -375,7 +376,9 @@ bool RT_UploadLevelGeometry(RT_ResourceHandle* level_handle, RT_ResourceHandle* 
 	}
 
 	// load and unload materials based on if they are needed for this level.
+	g_rt_texload_show_progress = true;  // "Loading textures... N/M" while this level's textures load
 	RT_SyncMaterialStates();
+	g_rt_texload_show_progress = false;
 
 	return level_handle->index != 0 && portals_handle->index != 0;
 }

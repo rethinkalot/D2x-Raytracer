@@ -426,7 +426,14 @@ void gr_palette_read(ubyte* pal)
 }
 
 // FOV is the renderer's "fov" setting (Raytracing Options and the renderer window share it).
-static float RT_PilotFov(float fov) { return fov; }
+// Single player and co-op only: every other multiplayer mode is standard 90.
+extern int Game_mode; // game.c
+#define RT_GM_MULTI      38 // GM_MULTI (game.h)
+#define RT_GM_MULTI_COOP 16 // GM_MULTI_COOP (game.h)
+static float RT_PilotFov(float fov)
+{
+	return (!(Game_mode & RT_GM_MULTI) || (Game_mode & RT_GM_MULTI_COOP)) ? fov : 90.0f;
+}
 
 // Flash screen multiplier (Ingame Tools > Miscellaneous). Kept in the render settings as
 // "screen_flash_mul", so it is saved with render_settings.vars and the render profile.

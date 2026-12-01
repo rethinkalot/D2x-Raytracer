@@ -33,6 +33,7 @@
 #include "game.h"
 #include "lighting.h"
 #include "config.h"         // GameCfg.FOV (Graphics menu FOV slider)
+#include "render.h"          // game_fov()
 #include "cockpit3d.h"
 #include "vr.h"
 
@@ -601,7 +602,7 @@ fix cockpit3d_world_zoom(void)
 	float hfov, zoom;
 	if (!c3d_cfg_loaded)
 		cockpit3d_reload_config();
-	hfov = c3d_clampf((float)GameCfg.FOV, 30.0f, 170.0f) * (COCKPIT3D_PI / 180.0f);
+	hfov = c3d_clampf((float)game_fov(), 30.0f, 170.0f) * (COCKPIT3D_PI / 180.0f);
 	zoom = f2fl(Window_scale.x) * tanf(hfov * 0.5f);
 	if (zoom <= 0.01f)
 		zoom = 0.01f;

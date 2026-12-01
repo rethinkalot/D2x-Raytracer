@@ -69,6 +69,8 @@ set(Graphic_Includes
 	"$ENV{RT_EXT_CODE_DIR}/material_viewer.cpp"
 	"$ENV{RT_EXT_CODE_DIR}/material_viewer.h"
 	"$ENV{RT_EXT_CODE_DIR}/RTmaterials.c"
+	"$ENV{RT_EXT_CODE_DIR}/RTtexload.c"
+	"$ENV{RT_EXT_CODE_DIR}/RTtexload.h"
 	"$ENV{RT_EXT_CODE_DIR}/RTmaterials.h"
 )
 set (Graphic_Libs
