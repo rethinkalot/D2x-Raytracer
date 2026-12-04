@@ -31,7 +31,7 @@ extern g3s_lrgb compute_light_emission(int objnum); // lighting.c
 #define SHIELD_LIFETIME           1.0f   // seconds a hit ripple lasts
 #define MAX_SHIELD_IMPACTS        24
 #define SHIELD_REFERENCE          100.0f // shields that count as a full bubble
-#define SHIELD_RADIUS_SCALE       1.19f
+#define SHIELD_RADIUS_SCALE       1.0f   // the ship's hit sphere: shots meet the bubble where they hit (was 1.19)
 #define FADE_DURATION             0.70f  // invulnerability end / collapse
 #define ACTIVATION_DURATION       0.60f
 #define ACTIVATION_FADE_DURATION  0.25f
@@ -199,12 +199,46 @@ void shieldfx_remote_state(int pnum, fix shields, int invulnerable, int converti
 	}
 }
 
+// "Only Show Confirmed Hit Sparks" (Netgame.RemoteHitSpark): another player's ripple waits until
+// their game confirms the hit (the hit spark it sends, see shieldfx_confirmed_hit), the same way
+// the sparks do. Until then only the shot's colour and strength are remembered here.
+#define PREDICTED_HIT_KEEP 1.5   // seconds a remembered shot's look is used for its confirmation
+static struct { double at; float color[3]; float strength; } Predicted_hit[MAX_PLAYERS];
+
+static void add_impact(object *playerobj, const vms_vector *hit_point, float strength, const float color[3], float shield_fraction)
+{
+	shield_impact *hit = &Impacts[Next_impact++ % MAX_SHIELD_IMPACTS];
+	vms_vector dir;
+	float length;
+
+	hit->pnum = playerobj->id;
+	hit->signature = playerobj->signature;
+	hit->started = now_seconds();
+	vm_vec_sub(&dir, hit_point, &playerobj->pos);
+	length = f2fl(vm_vec_mag(&dir));
+	if (length < 0.001f)
+		dir = playerobj->orient.fvec;
+	else
+		vm_vec_normalize(&dir);
+	hit->dir[0] = f2fl(dir.x);
+	hit->dir[1] = f2fl(dir.y);
+	hit->dir[2] = f2fl(dir.z);
+	hit->strength = strength;
+	hit->color[0] = color[0];
+	hit->color[1] = color[1];
+	hit->color[2] = color[2];
+	hit->shield_fraction = shield_fraction;
+}
+
+static int confirmed_hits_only(int pnum)
+{
+	return (Game_mode & GM_MULTI) && Netgame.RemoteHitSpark && pnum != Player_num;
+}
+
 void shieldfx_player_hit(object *playerobj, object *weapon, vms_vector *hit_point, fix damage)
 {
-	shield_impact *hit;
 	shield_player *sp;
-	vms_vector dir;
-	float length, r = 1.0f, g = 0.82f, b = 0.48f, brightest, known_shields;
+	float r = 1.0f, g = 0.82f, b = 0.48f, brightest, known_shields, strength, color[3];
 	int pnum;
 
 	if (!playerobj || playerobj->type != OBJ_PLAYER || !hit_point)
@@ -215,25 +249,9 @@ void shieldfx_player_hit(object *playerobj, object *weapon, vms_vector *hit_poin
 		return;
 
 	sp = &Shield_players[pnum];
-	hit = &Impacts[Next_impact++ % MAX_SHIELD_IMPACTS];
-	hit->pnum = pnum;
-	hit->signature = playerobj->signature;
-	hit->started = now_seconds();
-
-	vm_vec_sub(&dir, hit_point, &playerobj->pos);
-	length = f2fl(vm_vec_mag(&dir));
-	if (length < 0.001f)
-		dir = playerobj->orient.fvec;
-	else
-		vm_vec_normalize(&dir);
-	hit->dir[0] = f2fl(dir.x);
-	hit->dir[1] = f2fl(dir.y);
-	hit->dir[2] = f2fl(dir.z);
-
-	hit->strength = clampf(0.55f + f2fl(damage) / 35.0f, 0.65f, 1.8f);
+	strength = clampf(0.55f + f2fl(damage) / 35.0f, 0.65f, 1.8f);
 	known_shields = pnum == Player_num ? f2fl(Players[Player_num].shields) + f2fl(damage) :
 		(sp->known ? sp->shields : SHIELD_REFERENCE);
-	hit->shield_fraction = saturatef((known_shields - f2fl(damage)) / SHIELD_REFERENCE);
 
 	// Tint the ripple with the weapon's light colour. Omega is skipped: its
 	// light code draws from the game's random number generator.
@@ -250,9 +268,42 @@ void shieldfx_player_hit(object *playerobj, object *weapon, vms_vector *hit_poin
 	brightest = brightest > b ? brightest : b;
 	if (brightest < 0.001f)
 		brightest = 0.001f;
-	hit->color[0] = r * (2.9f / brightest);
-	hit->color[1] = g * (2.9f / brightest);
-	hit->color[2] = b * (2.9f / brightest);
+	color[0] = r * (2.9f / brightest);
+	color[1] = g * (2.9f / brightest);
+	color[2] = b * (2.9f / brightest);
+
+	if (confirmed_hits_only(pnum))
+	{
+		Predicted_hit[pnum].at = now_seconds();
+		Predicted_hit[pnum].color[0] = color[0];
+		Predicted_hit[pnum].color[1] = color[1];
+		Predicted_hit[pnum].color[2] = color[2];
+		Predicted_hit[pnum].strength = strength;
+		return;
+	}
+	add_impact(playerobj, hit_point, strength, color, saturatef((known_shields - f2fl(damage)) / SHIELD_REFERENCE));
+}
+
+void shieldfx_confirmed_hit(int pnum, const vms_vector *hit_point)
+{
+	static const float warm[3] = { 2.9f, 2.9f * 0.82f, 2.9f * 0.48f }; // the default ripple colour
+	shield_player *sp;
+	object *obj;
+	int recent;
+
+	if (pnum < 0 || pnum >= MAX_PLAYERS || !hit_point || !confirmed_hits_only(pnum))
+		return;
+	if (Players[pnum].objnum < 0 || Players[pnum].objnum > Highest_object_index)
+		return;
+	obj = &Objects[Players[pnum].objnum];
+	if (obj->type != OBJ_PLAYER)
+		return;
+	sp = &Shield_players[pnum];
+	// the shot we saw hit them a moment ago gives the ripple its colour and strength
+	recent = now_seconds() - Predicted_hit[pnum].at < PREDICTED_HIT_KEEP;
+	add_impact(obj, hit_point, recent ? Predicted_hit[pnum].strength : 0.85f,
+		recent ? Predicted_hit[pnum].color : warm, saturatef((sp->known ? sp->shields : SHIELD_REFERENCE) / SHIELD_REFERENCE));
+	Predicted_hit[pnum].at = -100.0;
 }
 
 #ifdef RT_DX12

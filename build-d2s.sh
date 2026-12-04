@@ -13,5 +13,5 @@ cp -v build/main/d2x-redux.exe /c/Games/D2x3/D2x-Redux-Slikenet3.exe || exit 1
 cp -v build/main/*.dll /c/Games/D2x3/ 2>/dev/null
 # DMAX's 3D cockpit (F3) + VR: assets/cockpit_prototype.gltf with its .bin and textures
 mkdir -p /c/Games/D2x3/assets
-cp -r assets/cockpit_prototype.gltf assets/cockpit_prototype.bin assets/cockpit_textures /c/Games/D2x3/assets/ || exit 1
+cp -r assets/cockpit_prototype.gltf assets/cockpit_prototype.bin assets/hehcockpit.bin assets/cockpit_textures assets/salad_cockpit_textures /c/Games/D2x3/assets/ || exit 1
 echo "Confirm Complete"

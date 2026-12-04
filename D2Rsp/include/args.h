@@ -63,8 +63,8 @@ typedef struct Arg
 	int GfxMovieHires;
 	int GfxHiresGFXAvailable;
 	int GfxHiresFNTAvailable;
+	int OglFixedFont; // -gl_fixedfont (OpenGL and raytracer)
 #ifdef OGL
-	int OglFixedFont;
 #endif
 	const char *MplUdpHostAddr;
 	int MplUdpHostPort;

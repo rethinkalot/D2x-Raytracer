@@ -533,6 +533,11 @@ int alt_textures_to_ship_color(bitmap_index alt_textures[]) {
 
 //draw a polygon model
 
+#ifdef RT_DX12
+// set by the briefing (titles.c): draw with Descent's own model drawer instead of the raytracer
+int Polyobj_draw_stock = 0;
+#endif
+
 void draw_polygon_model(_RT_DRAW_POLY vms_vector* pos, vms_matrix* orient, vms_angvec* anim_angles, int model_num, int flags, g3s_lrgb light, fix* glow_values, bitmap_index alt_textures[])
 {
 	polymodel *po;
@@ -611,7 +616,10 @@ void draw_polygon_model(_RT_DRAW_POLY vms_vector* pos, vms_matrix* orient, vms_a
 #else
 		//RT_DrawPolyModel(model_num, objNum, object_type, pos, orient);
 
-		RT_DrawPolyModelTree(model_num, signature + 1, object_type, pos, orient, anim_angles, object_type == OBJ_ROBOT && alt_textures ? alt_textures[0].index : 0);
+		if (Polyobj_draw_stock) // briefing robot: Descent's own drawer (titles.c)
+			g3_draw_polygon_model(po->model_data,texture_list,anim_angles,light,glow_values);
+		else
+			RT_DrawPolyModelTree(model_num, signature + 1, object_type, pos, orient, anim_angles, object_type == OBJ_ROBOT && alt_textures ? alt_textures[0].index : 0);
 #endif //RT_DX12
 	}
 	else {

@@ -2369,7 +2369,8 @@ void collide_player_and_weapon( object * playerobj, object * weapon, vms_vector 
 	}
 #endif
 
-	// Shield bubble ripple on other players (hits are seen by every client).
+	// Shield bubble ripple (with Only Show Confirmed Hit Sparks, another player's waits for
+	// their game to confirm the hit: shieldfx_confirmed_hit).
 	shieldfx_player_hit(playerobj, weapon, collision_point, damage);
 
 	if (playerobj->id == Player_num)

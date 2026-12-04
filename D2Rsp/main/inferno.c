@@ -45,6 +45,7 @@ char copyright[] = "DESCENT II  COPYRIGHT (C) 1994-1996 PARALLAX SOFTWARE CORPOR
 #include "3d.h"
 #include "bm.h"
 #include "inferno.h"
+#include "timer.h"
 #include "dxxerror.h"
 #include "game.h"
 #include "gameseg.h"
@@ -337,6 +338,11 @@ jmp_buf LeaveEvents;
 int main(int argc, char *argv[])
 {
 	mem_init();
+	// Windows: 1 ms system timer, and no throttling while the window is in the background or
+	// not focused (two copies on one PC, high FPS caps). Done here for every renderer: it used
+	// to be called only from the software renderer's gr_init, which OpenGL and raytracer
+	// builds never run.
+	timer_set_high_res();
 	error_init(msgbox_error);
 	set_warn_func(msgbox_warning);
 	PHYSFSX_init(argc, argv);

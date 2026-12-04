@@ -27,6 +27,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "strutil.h"
 #include "game.h"
 #include "multi.h"
+#include "vclip.h"
 #include "mission.h"
 #include "object.h"
 #include "laser.h"
@@ -8124,4 +8125,7 @@ multi_do_create_explosion2(const ubyte *buf)
     type = GET_INTEL_INT(buf + count); count += 4;
 
     object_create_explosion(segnum, &new_pos, size, type);
+    // a confirmed hit on that player: their shield bubble ripples too (shieldfx.c)
+    if (type == VCLIP_PLAYER_HIT)
+        shieldfx_confirmed_hit(pnum, &new_pos);
 }

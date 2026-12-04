@@ -21,6 +21,10 @@ void shieldfx_reset(void);
 // shield units after all multipliers.
 void shieldfx_player_hit(object *playerobj, object *weapon, vms_vector *hit_point, fix damage);
 
+// Another player's game confirmed they were hit at hit_point (their hit spark, sent with
+// "Only Show Confirmed Hit Sparks"): their bubble ripples now (multi.c).
+void shieldfx_confirmed_hit(int pnum, const vms_vector *hit_point);
+
 // Another player's shield state from the network.
 void shieldfx_remote_state(int pnum, fix shields, int invulnerable, int converting, fix invul_elapsed, fix invul_remaining);
 

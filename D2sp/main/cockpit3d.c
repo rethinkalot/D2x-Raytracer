@@ -83,10 +83,11 @@ typedef struct c3d_settings {
 	float hud_brightness;   // brightness of the gauges on the screens
 } c3d_settings;
 
-// Defaults are the raytracer's approved DMAX cockpit layout (RTgr.c).
+// Defaults: RETHINK's approved layout for DMAX's cockpit model (assets/cockpit_prototype.gltf +
+// hehcockpit.bin + salad_cockpit_textures), the D2x3 cockpit_3d.cfg of 2026-12-01.
 static const c3d_settings c3d_defaults = {
-	{ 0.237f, -COCKPIT3D_PI, 0.000f }, { 0.000f, -0.071f, -1.614f },    { 1.165f, 0.969f, 0.728f },
-	{-0.196f, -COCKPIT3D_PI, 0.000f }, { 0.000f, -0.759f, -3.442333f }, { 1.000f, 1.040f, 0.884f },
+	{ 0.242f, -COCKPIT3D_PI, 0.000f }, { 0.000f, -0.076f, -1.389f },    { 1.320f, 0.966f, 0.487f },
+	{-0.196f, -COCKPIT3D_PI, 0.000f }, { 0.000f, -0.760f, -5.124992f }, { 1.000f, 1.040f, 0.883f },
 	0.35f,
 	0.60f,
 	120.0f,           // the raytracer's fov (render_settings.vars)
