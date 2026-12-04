@@ -58,6 +58,7 @@
 #include "cockpit3d.h"
 #include "vr.h"
 #include "oglprog.h"
+#include "ogl_fx.h"
 
 //change to 1 for lots of spew.
 #if 0
@@ -768,7 +769,21 @@ bool g3_draw_poly(int nv,const g3s_point **pointlist)
 
 	glVertexPointer(3, GL_FLOAT, 0, vertex_array);
 	glColorPointer(4, GL_FLOAT, 0, color_array);
-	glDrawArrays(GL_TRIANGLE_FAN, 0, nv);
+	{
+		// flat-shaded shots (the laser bolts): glow in HDR like textured ones (ogl_fx)
+		GLuint fx_prog = ogl_fx_face_emissive > 0 && !ogl_fx_face_lit ? ogl_fx_lit_program() : 0;
+		GLint prev_prog = 0;
+		if (fx_prog) {
+			glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+			glUseProgram(fx_prog);
+			ogl_fx_face_attrib(0);
+		}
+		glDrawArrays(GL_TRIANGLE_FAN, 0, nv);
+		if (fx_prog) {
+			ogl_fx_face_attrib(-1);
+			glUseProgram((GLuint)prev_prog);
+		}
+	}
 	glDisableClientState(GL_VERTEX_ARRAY);
 	glDisableClientState(GL_COLOR_ARRAY);
 
@@ -849,7 +864,25 @@ bool g3_draw_tmap(int nv,const g3s_point **pointlist,g3s_uvl *uvl_list,g3s_lrgb 
 		glTexCoordPointer(2, GL_FLOAT, 0, texcoord_array);  
 	}
 	
-	glDrawArrays(GL_TRIANGLE_FAN, 0, nv);
+	{
+		// walls and robots in the 3D view: per-pixel dynamic light (ogl_fx)
+		// (weapons aren't lit per pixel; in HDR they glow instead)
+		int fx_lit_face = ogl_fx_face_lit && !(bm->bm_flags & BM_FLAG_NO_LIGHTING);
+		GLuint fx_prog = tmap_drawer_ptr == draw_tmap ? ogl_fx_lit_program() : 0;
+		GLint prev_prog = 0;
+		if (fx_prog) {
+			glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+			glUseProgram(fx_prog);
+			if (fx_lit_face && bm->gltexture)
+				ogl_fx_face_detail(bm->gltexture->handle); // bump map from the wall texture
+			ogl_fx_face_attrib(fx_lit_face);
+		}
+		glDrawArrays(GL_TRIANGLE_FAN, 0, nv);
+		if (fx_prog) {
+			ogl_fx_face_attrib(-1);
+			glUseProgram((GLuint)prev_prog);
+		}
+	}
 	
 	glDisableClientState(GL_VERTEX_ARRAY);
 	glDisableClientState(GL_COLOR_ARRAY);
@@ -967,7 +1000,11 @@ bool g3_draw_tmap_2(int nv, const g3s_point **pointlist, g3s_uvl *uvl_list, g3s_
 	glVertexAttribPointer(OGL_ATEXCOORD2, 2, GL_FLOAT, GL_FALSE, 0, texcoordovl_array);
 	glEnableVertexAttribArray(OGL_ATEXCOORD2);
 
+	if (ogl_fx_face_lit && !(bmbot->bm_flags & BM_FLAG_NO_LIGHTING) && bmbot->gltexture)
+		ogl_fx_face_detail(bmbot->gltexture->handle); // bump map from the base texture
+	ogl_fx_face_attrib(ogl_fx_face_lit && !(bmbot->bm_flags & BM_FLAG_NO_LIGHTING)); // per-pixel light / glow
 	glDrawArrays(GL_TRIANGLE_FAN, 0, nv);
+	ogl_fx_face_attrib(-1);
 
 	glDisableVertexAttribArray(OGL_APOS);
 	glDisableVertexAttribArray(OGL_ACOLOR);
@@ -1052,7 +1089,13 @@ bool g3_draw_bitmap_full(vms_vector *pos,fix width,fix height,grs_bitmap *bm,
 	glVertexPointer(3, GL_FLOAT, 0, vertex_array);
 	glColorPointer(4, GL_FLOAT, 0, color_array);
 	glTexCoordPointer(2, GL_FLOAT, 0, texcoord_array);  
-	glDrawArrays(GL_TRIANGLE_FAN, 0, 4); // Replaced GL_QUADS
+	{
+		// soft edges where the sprite meets a wall, glow in HDR (ogl_fx)
+		int fx_soft = ogl_fx_sprite_begin(vertex_array, 4, f2glf(width < height ? width : height));
+		glDrawArrays(GL_TRIANGLE_FAN, 0, 4); // Replaced GL_QUADS
+		if (fx_soft)
+			ogl_fx_sprite_end();
+	}
 	glDisableClientState(GL_VERTEX_ARRAY);
 	glDisableClientState(GL_COLOR_ARRAY);
 	glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -1219,7 +1262,7 @@ void ogl_start_frame(void){
 	if (ogl_vr_frustum_active)
 		glFrustum(0.1*ogl_vr_frustum[0], 0.1*ogl_vr_frustum[1], 0.1*ogl_vr_frustum[2], 0.1*ogl_vr_frustum[3], 0.1, 5000.0);
 	else
-		gluPerspective(90.0,1.0,0.1,5000.0);
+		gxPerspective(90.0,1.0,0.1,5000.0);
 #endif
 	glMatrixMode(GL_MODELVIEW);
 	glLoadIdentity();//clear matrix
@@ -1647,7 +1690,7 @@ int ogl_loadtexture (unsigned char *data, int dxo, int dyo, ogl_texture *tex, in
 #ifndef OGLES // see comment above
 	if (texfilt)
 	{
-		gluBuild2DMipmaps (
+		gxBuild2DMipmaps (
 				GL_TEXTURE_2D, tex->internalformat, 
 				tex->tw, tex->th, tex->format, 
 				GL_UNSIGNED_BYTE, 

@@ -554,10 +554,59 @@ static void gr_fill_size(int *use_x, int *use_y, Uint32 flags)
 #endif
 }
 
+#ifndef OGLES
+// Which OpenGL context to ask for: 4.6 core, else 3.3 core, else whatever the driver gives
+// (-glcompat starts there). SDL 1.2 has no names for these; sdl12-compat hands the values
+// straight to SDL 2: SDL_GL_CONTEXT_MAJOR_VERSION 17, _MINOR_VERSION 18, _FLAGS 20,
+// _PROFILE_MASK 21 (SDL_GL_CONTEXT_PROFILE_CORE 1). No forward-compatible flag, so wide lines stay.
+static int gr_gl_context_attempt = -1;
+
+static void gr_gl_set_attribute(int attr, int value)
+{
+#ifdef _WIN32
+	// sdl12-compat may not pass attributes it doesn't know from SDL 1.2 on to SDL 2,
+	// so set them in SDL2.dll directly as well (sdl12-compat creates the context there).
+	static int (SDLCALL *sdl2_set)(int, int);
+	static int looked;
+	if (!looked)
+	{
+		HMODULE sdl2 = GetModuleHandleA("SDL2.dll");
+		looked = 1;
+		if (sdl2)
+			sdl2_set = (int (SDLCALL *)(int, int))(void (*)(void))GetProcAddress(sdl2, "SDL_GL_SetAttribute");
+	}
+	if (sdl2_set)
+		sdl2_set(attr, value);
+#endif
+	SDL_GL_SetAttribute((SDL_GLattr)attr, value);
+}
+
+static void gr_gl_context_attributes(int attempt)
+{
+	static const int version[2][2] = { { 4, 6 }, { 3, 3 } };
+	if (attempt < 2)
+	{
+		gr_gl_set_attribute(17, version[attempt][0]);
+		gr_gl_set_attribute(18, version[attempt][1]);
+		gr_gl_set_attribute(21, 1);
+	}
+	else
+	{
+		gr_gl_set_attribute(17, 2); // SDL 2's defaults
+		gr_gl_set_attribute(18, 1);
+		gr_gl_set_attribute(21, 0);
+	}
+	gr_gl_set_attribute(20, 0);
+}
+#endif
+
 int ogl_init_window(int x, int y)
 {
 	int use_x,use_y,use_bpp;
 	Uint32 use_flags;
+#ifndef OGLES
+	int mode_ok;
+#endif
 
 #ifdef OGLES
 	SDL_SysWMinfo info;
@@ -607,7 +656,21 @@ int ogl_init_window(int x, int y)
 
 	gr_window_remember();
 	gr_fill_size(&use_x, &use_y, use_flags);
+#ifndef OGLES
+	if (gr_gl_context_attempt < 0)
+		gr_gl_context_attempt = GameArg.DbgGlCompat ? 2 : 0;
+	gr_gl_context_attributes(gr_gl_context_attempt);
+	while (!(mode_ok = SDL_SetVideoMode(use_x, use_y, use_bpp, use_flags) != NULL) && gr_gl_context_attempt < 2)
+	{
+		con_printf(CON_NORMAL, "OpenGL: no %s context here (%s), trying %s\n",
+			gr_gl_context_attempt ? "3.3 core" : "4.6 core", SDL_GetError(),
+			gr_gl_context_attempt ? "the driver's default" : "3.3 core");
+		gr_gl_context_attributes(++gr_gl_context_attempt);
+	}
+	if (!mode_ok)
+#else
 	if (!SDL_SetVideoMode(use_x, use_y, use_bpp, use_flags))
+#endif
 	{
 #ifdef RPI
 		con_printf(CON_URGENT, "Could not set %dx%dx%d opengl video mode: %s\n (Ignored for RPI)",
@@ -694,7 +757,11 @@ int ogl_init_window(int x, int y)
 		con_printf(CON_DEBUG, "EGL: made context current\n");
 	}
 #endif
+	glewExperimental = GL_TRUE; // core profile: load every entry point the driver has
 	glewInit();
+#ifndef OGLES
+	ogl_gx_init(GameArg.DbgGlDebug); // the fixed-function layer (ogl_gx.c), for this context
+#endif
 #ifdef OGL_MERGE
 	ogl_init_prog();
 #endif
@@ -746,6 +813,9 @@ int gr_toggle_fullscreen(void)
 
 	if (gl_initialized) // update viewing values for menus
 	{
+#ifndef OGLES
+		ogl_gx_init(GameArg.DbgGlDebug); // only does something when SDL made a new context
+#endif
 		glMatrixMode(GL_PROJECTION);
 		glLoadIdentity();
 #ifdef OGLES
@@ -829,6 +899,7 @@ void ogl_get_verinfo(void)
 	gl_extensions = (const char *) glGetString (GL_EXTENSIONS);
 
 	con_printf(CON_VERBOSE, "OpenGL: vendor: %s\nOpenGL: renderer: %s\nOpenGL: version: %s\n",gl_vendor,gl_renderer,gl_version);
+	con_printf(CON_VERBOSE, "OpenGL: running on a %s context\n", ogl_gx_context_desc());
 
 #ifdef _WIN32
 	dglMultiTexCoord2fARB = (glMultiTexCoord2fARB_fp)wglGetProcAddress("glMultiTexCoord2fARB");
@@ -859,12 +930,17 @@ void ogl_get_verinfo(void)
 #ifndef NDEBUG
 	con_printf(CON_VERBOSE,"gl_intensity4:%i gl_luminance4_alpha4:%i gl_rgba2:%i gl_readpixels:%i gl_gettexlevelparam:%i\n",GameArg.DbgGlIntensity4Ok,GameArg.DbgGlLuminance4Alpha4Ok,GameArg.DbgGlRGBA2Ok,GameArg.DbgGlReadPixelsOk,GameArg.DbgGlGetTexLevelParamOk);
 #endif
-	if (!d_stricmp(gl_extensions,"GL_EXT_texture_filter_anisotropic")==0)
 	{
-		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &ogl_maxanisotropy);
+		// anisotropic filtering: core since OpenGL 4.6, the EXT extension everywhere else.
+		// Asked directly (a core context has no single extension string to search).
+		GLfloat a = 0;
+		while (glGetError() != GL_NO_ERROR)
+			;
+		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &a);
+		ogl_maxanisotropy = glGetError() == GL_NO_ERROR ? a : 0;
 		con_printf(CON_VERBOSE,"ogl_maxanisotropy:%f\n",ogl_maxanisotropy);
 	}
-	else if (GameCfg.TexFilt >= 3)
+	if (ogl_maxanisotropy <= 1.0 && GameCfg.TexFilt >= 3)
 		GameCfg.TexFilt = 2;
 #endif
 }

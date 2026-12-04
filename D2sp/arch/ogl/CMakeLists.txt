@@ -1,6 +1,8 @@
 add_library(arch_ogl STATIC
     gr.c
     ogl.c
+    ogl_gx.c
+    ogl_fx.c
     )
 
 if(OPENGLMERGE)

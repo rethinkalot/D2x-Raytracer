@@ -21,12 +21,14 @@
 #include "gr.h"
 #include "dxxerror.h"
 #include "../../main/shieldfx_gl.h"
+#include "config.h"
+#include "ogl_fx.h"
 
 extern vms_vector Viewer_eye; // render.c, valid during render
 
 static RT_ShieldEffects Shield_fx;
 static GLuint Bubble_prog, Sweep_prog;
-static GLint  Bubble_umat, Bubble_ushield, Bubble_uimpact, Bubble_udir, Bubble_up0, Bubble_up1, Bubble_utime, Bubble_uselfgain;
+static GLint  Bubble_umat, Bubble_ushield, Bubble_uimpact, Bubble_udir, Bubble_up0, Bubble_up1, Bubble_utime, Bubble_uselfgain, Bubble_uhdr, Bubble_uspawn;
 static GLint  Sweep_usize, Sweep_up0, Sweep_up1;
 
 #define SHIELD_APOS    0
@@ -34,23 +36,28 @@ static GLint  Sweep_usize, Sweep_up0, Sweep_up1;
 #define SHIELD_AVIEW   2
 
 // ------------------------------------------------------------------------------------------------
-// GLSL (1.10, like the game's other programs)
+// GLSL 3.30 core, like the game's other programs
 
 static const char *Bubble_vs =
-	"attribute vec3 apos;\n"
-	"attribute vec3 anormal;\n"
-	"attribute vec3 aview;\n"
+	GX_GLSL_VERSION
+	"in vec3 apos;\n"
+	"in vec3 anormal;\n"
+	"in vec3 aview;\n"
 	"uniform mat4 umat;\n"
-	"varying vec3 vlocal;\n"
-	"varying vec3 vview;\n"
+	"out vec3 vlocal;\n"
+	"out vec3 vview;\n"
+	"out vec3 veye;\n"
 	"void main() {\n"
 	"  gl_Position = umat * vec4(apos, 1.0);\n"
-	"  vlocal = anormal; vview = aview;\n"
+	"  vlocal = anormal; vview = aview; veye = apos;\n"
 	"}\n";
 
 static const char *Bubble_fs =
-	"varying vec3 vlocal;\n"
-	"varying vec3 vview;\n"
+	GX_GLSL_VERSION
+	"in vec3 vlocal;\n"
+	"in vec3 vview;\n"
+	"in vec3 veye;          // eye space (looking down -z)\n"
+	"out vec4 gx_FragColor;\n"
 	"uniform vec4 ushield;  // rgb shield colour, w visibility\n"
 	"uniform vec4 uimpact;  // rgb impact colour, w impact strength\n"
 	"uniform vec4 udir;     // xyz impact direction, w impact fade\n"
@@ -58,6 +65,8 @@ static const char *Bubble_fs =
 	"uniform vec4 up1;      // activation fade, destabilizing, self bubble, charging\n"
 	"uniform float utime;\n"
 	"uniform float uselfgain; // your own bubble, seen from inside: strength (D2_SELF_SHIELD_GAIN)\n"
+	"uniform float uhdr;      // 1 = drawn into the HDR target: no tone curve here, bright arcs bloom\n"
+	"uniform float uspawn;    // 0..1 the spawn-in bubble\n"
 	"float sat(float v) { return clamp(v, 0.0, 1.0); }\n"
 	"float flowf(vec3 l, float t) {\n"
 	"  float a = sin(dot(l, vec3(4.1, 2.7, 3.6)) * 2.15 + t * 1.35);\n"
@@ -130,14 +139,30 @@ static const char *Bubble_fs =
 	"  rgb += impact_color * impact * (0.55 + flow * 0.20) * self_cue;\n"
 	"  rgb += mix(vec3(2.8, 2.8, 3.0), vec3(1.2, 1.6, 3.0), self_bubble) * core * impact_strength * impact_fade * 0.38 * self_cue;\n"
 	"  rgb += shield_color * flow * damage * 0.035 * base_glow;\n"
-	"  rgb += shield_color * invulnerable * ((0.018 + fresnel * 0.48) * base_glow + arcs * mix(0.72, 0.55, self_bubble)) * invul_pulse;\n"
-	"  rgb += impact_color * invulnerable * arcs * (0.22 + impact * 0.62);\n"
+	// invulnerability: the field in its own colour, the electric arcs over it in silver
+	"  vec3 silver = vec3(1.0, 1.05, 1.18);\n"   /* about half as bright as at first: less busy */
+	"  rgb += shield_color * invulnerable * (0.018 + fresnel * 0.48) * base_glow * invul_pulse;\n"
+	"  rgb += silver * invulnerable * arcs * mix(0.72, 0.55, self_bubble) * invul_pulse;\n"
+	"  rgb += silver * invulnerable * arcs * (0.22 + impact * 0.62);\n"
 	"  rgb += impact_color * invulnerable * impact * (0.34 + arcs * 0.75 + core * 0.45);\n"
-	"  rgb += shield_color * invulnerable * expiry_warning * (fresnel * (0.30 + warning_flash * 0.75) + arcs * 0.24);\n"
+	"  rgb += invulnerable * expiry_warning * (shield_color * fresnel * (0.30 + warning_flash * 0.75) + silver * arcs * 0.24);\n"
 	"  rgb += shield_color * destabilizing * (0.025 + fresnel * (0.20 + warning_flash * 0.30) + arcs * 0.58);\n"
 	"  rgb += vec3(0.72, 0.92, 2.8) * destabilizing * arcs * 0.24;\n"
 	"  float alpha = sat(0.30 * base_glow + 0.25 * self_bubble + fresnel * 0.30 + impact * 0.28 + core * 0.18 + invulnerable * (0.018 + arcs * 0.24 + fresnel * 0.16));\n"
 	"  alpha += destabilizing * (0.035 + fresnel * 0.12 + arcs * 0.12);\n"
+	// Your own bubble from inside: the view runs straight out through the surface, so the rim
+	// and the base glow both vanish and only the arcs were left (lines, no bubble). A film of
+	// energy on the bubble's wall instead, stronger toward the edges of the view where you
+	// look along the wall: a steady field while invulnerable (in the pickup's colour) (flashing as it runs out),
+	// a stuttering, flickering one when the shields are critical. It forms and discharges
+	// top to bottom with the power-up and shutdown sweeps below.
+	"  float wall = smoothstep(0.04, 0.42, 1.0 - abs(normalize(veye).z));\n"
+	"  float film = self_bubble * (0.35 + 0.65 * flow) * (0.30 + wall * 1.40) * shimmer\n"
+	"             * (invulnerable * 0.11 * invul_pulse * (1.0 + expiry_warning * warning_flash * 1.5)\n"
+	"                + destabilizing * 0.13 * (0.35 + warning_stutter * 0.90 + warning_flash * 0.80)\n"
+	"                + uspawn * 0.12);\n"
+	"  rgb += shield_color * film;\n"
+	"  alpha += film * 2.5;\n"
 	"  if (charging > 0.0) {\n"
 	"    float rise = sat(local.y * 0.5 + 0.5);\n"
 	"    float swirl = sin(local.x * 7.0 + local.z * 5.0 + time * 3.1) * 0.06;\n"
@@ -155,7 +180,7 @@ static const char *Bubble_fs =
 	"    float boundary = mix(1.16, -1.16, progress) + ripple;\n"
 	"    float reveal = smoothstep(boundary - 0.075, boundary + 0.075, local.y);\n"
 	"    float charge_edge = exp(-abs(local.y - boundary) * 22.0);\n"
-	"    vec3 charge_color = mix(shield_color * 1.55, vec3(3.2, 1.5, 0.28), invulnerable);\n"
+	"    vec3 charge_color = mix(shield_color * 1.55, shield_color * 1.25 + vec3(0.10), invulnerable);\n"
 	"    rgb += charge_color * charge_edge * 0.62 * self_cue;\n"
 	"    rgb *= reveal; alpha *= reveal;\n"
 	"  }\n"
@@ -166,7 +191,7 @@ static const char *Bubble_fs =
 	"    float remaining = 1.0 - smoothstep(boundary - 0.075, boundary + 0.075, local.y);\n"
 	"    float discharge_edge = exp(-abs(local.y - boundary) * 24.0) * sat(shutdown_fade * 8.0);\n"
 	"    float flicker = mix(0.42, 1.0, smoothstep(0.15, 0.70, 0.5 + 0.5 * sin(time * 24.0)));\n"
-	"    vec3 discharge_color = mix(shield_color * 1.45, vec3(3.0, 1.35, 0.24), invulnerable);\n"
+	"    vec3 discharge_color = mix(shield_color * 1.45, shield_color * 1.18 + vec3(0.08), invulnerable);\n"
 	"    rgb += discharge_color * discharge_edge * 0.46 * self_cue;\n"
 	"    rgb *= remaining * flicker; alpha *= remaining * flicker;\n"
 	"  }\n"
@@ -174,15 +199,18 @@ static const char *Bubble_fs =
 	"  float critical_power = mix(1.0, mix(0.58, 1.30, warning_stutter), destabilizing);\n"
 	"  float scale = visibility * warning_power * critical_power * mix(1.0, 0.85, self_bubble);\n"
 	"  vec3 c = rgb * scale * sat(alpha * mix(scale, 1.0, self_bubble));\n"
-	"  c *= mix(1.0, uselfgain, self_bubble);\n"
-	"  gl_FragColor = vec4(vec3(1.0) - exp(-max(c, vec3(0.0))), 1.0);\n"
+	"  c = max(c * mix(1.0, uselfgain, self_bubble), vec3(0.0));\n"
+	"  gx_FragColor = vec4(uhdr > 0.5 ? min(c, vec3(4.0)) : vec3(1.0) - exp(-c), 1.0);\n"
 	"}\n";
 
 static const char *Sweep_vs =
-	"attribute vec3 apos;\n"
+	GX_GLSL_VERSION
+	"in vec3 apos;\n"
 	"void main() { gl_Position = vec4(apos.xy * 2.0 - 1.0, 0.0, 1.0); }\n";
 
 static const char *Sweep_fs =
+	GX_GLSL_VERSION
+	"out vec4 gx_FragColor;\n"
 	"uniform vec2 usize;\n"
 	"uniform vec4 up0; // progress, fade, invulnerable, activating\n"
 	"uniform vec4 up1; // elapsed, time\n"
@@ -219,7 +247,7 @@ static const char *Sweep_fs =
 	"    }\n"
 	"  }\n"
 	"  vec3 c = rgb * fade;\n"
-	"  gl_FragColor = vec4(vec3(1.0) - exp(-max(c, vec3(0.0))), 1.0);\n"
+	"  gx_FragColor = vec4(vec3(1.0) - exp(-max(c, vec3(0.0))), 1.0);\n"
 	"}\n";
 
 // ------------------------------------------------------------------------------------------------
@@ -265,6 +293,8 @@ void ogl_init_shield_prog(void)
 		Bubble_up1     = glGetUniformLocation(Bubble_prog, "up1");
 		Bubble_utime   = glGetUniformLocation(Bubble_prog, "utime");
 		Bubble_uselfgain = glGetUniformLocation(Bubble_prog, "uselfgain");
+		Bubble_uhdr = glGetUniformLocation(Bubble_prog, "uhdr");
+		Bubble_uspawn = glGetUniformLocation(Bubble_prog, "uspawn");
 	}
 	Sweep_prog = shield_mk_prog(Sweep_vs, Sweep_fs);
 	if (Sweep_prog)
@@ -356,7 +386,10 @@ void ogl_draw_shield_bubbles(void)
 	glUseProgram(Bubble_prog);
 	glUniformMatrix4fv(Bubble_umat, 1, GL_FALSE, mat);
 	glUniform1f(Bubble_utime, Shield_fx.time);
-	glUniform1f(Bubble_uselfgain, self_shield_gain());
+	// Reduced Shield Flash: your own bubble (shield or invulnerability, seen from inside
+	// when you are hit) only faintly; other ships' bubbles as they were
+	glUniform1f(Bubble_uselfgain, self_shield_gain() * (GameCfg.ReducedShieldFlash ? 0.12f : 1.0f));
+	glUniform1f(Bubble_uhdr, ogl_fx_hdr_active() ? 1.0f : 0.0f);
 	glEnableVertexAttribArray(SHIELD_APOS);
 	glEnableVertexAttribArray(SHIELD_ANORMAL);
 	glEnableVertexAttribArray(SHIELD_AVIEW);
@@ -393,6 +426,7 @@ void ogl_draw_shield_bubbles(void)
 		glUniform4f(Bubble_udir, s->impact_direction.x, s->impact_direction.y, s->impact_direction.z, s->impact_fade);
 		glUniform4f(Bubble_up0, s->damage, s->invulnerable, s->shutdown_fade, s->expiry_warning);
 		glUniform4f(Bubble_up1, s->activation_fade, s->destabilizing, s->self_bubble, s->charging);
+		glUniform1f(Bubble_uspawn, s->spawning);
 
 		// Your own bubble surrounds the camera: nothing can be in front of it.
 		if (s->self_bubble > 0.5f) glDisable(GL_DEPTH_TEST);

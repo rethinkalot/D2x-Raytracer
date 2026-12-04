@@ -95,6 +95,7 @@ static int opt_homing_update_rate;
 static int opt_remote_hit_spark;
 static int opt_allow_custom_models_textures;
 static int opt_allow_shield_effects;
+static int opt_allow_enhanced_turning, opt_enhanced_turning_max;
 static int opt_reduced_flash;
 static int opt_disable_gauss_splash;
 static int opt_gauss_duplicating, opt_gauss_depleting, opt_gauss_steady_recharge, opt_gauss_steady_respawn;
@@ -130,7 +131,7 @@ void net_udp_more_game_options ()
 	char PrimDupText[80],SecDupText[80],SecCapText[80]; 
 	char HomingUpdateRateText[80];
 #ifdef USE_TRACKER
-	newmenu_item m[53];
+	newmenu_item m[55]; // +2 Enhanced Turning
 #else
 	newmenu_item m[52];
 #endif
@@ -280,6 +281,12 @@ void net_udp_more_game_options ()
 	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Allow custom models and textures"; m[opt].value = Netgame.AllowCustomModelsTextures; opt++;
 	opt_allow_shield_effects=opt;
 	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Allow shield bubbles"; m[opt].value = Netgame.AllowShieldEffects; opt++;
+	// Enhanced Turning: off = classic turn caps for everyone; on = each pilot\'s own
+	// Enhanced Turn Limits, but never above the slider (16 = uncapped)
+	opt_allow_enhanced_turning=opt;
+	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Allow Enhanced Turning"; m[opt].value = Netgame.AllowEnhancedTurning; opt++;
+	opt_enhanced_turning_max=opt;
+	m[opt].type = NM_TYPE_SLIDER; m[opt].text = "Max Turn Limit (16 = uncapped)"; m[opt].value = Netgame.EnhancedTurningMax; m[opt].min_value = 0; m[opt].max_value = 16; opt++;
 
 	opt_reduced_flash=opt;
 	m[opt].type = NM_TYPE_CHECK; m[opt].text = "Reduced flash effects"; m[opt].value = Netgame.ReducedFlash; opt++;
@@ -348,6 +355,8 @@ menu:
 	Netgame.RemoteHitSpark = m[opt_remote_hit_spark].value;
 	Netgame.AllowCustomModelsTextures = m[opt_allow_custom_models_textures].value;
 	Netgame.AllowShieldEffects = m[opt_allow_shield_effects].value;
+	Netgame.AllowEnhancedTurning = m[opt_allow_enhanced_turning].value;
+	Netgame.EnhancedTurningMax = m[opt_enhanced_turning_max].value;
 	Netgame.ReducedFlash = m[opt_reduced_flash].value;
 	Netgame.DisableGaussSplash = m[opt_disable_gauss_splash].value;
 	Netgame.NewSpawnAlgorithm = m[opt_spawn_algorithm].value;
@@ -675,6 +684,8 @@ void netgame_set_defaults(void)
 	Netgame.RemoteHitSpark = 0;
 	Netgame.AllowCustomModelsTextures = 0;
 	Netgame.AllowShieldEffects = 1;
+	Netgame.AllowEnhancedTurning = 1;
+	Netgame.EnhancedTurningMax = 16;
 	Netgame.ReducedFlash = 0;
 	Netgame.DisableGaussSplash = 0;
 	Netgame.Allow_marker_view = 0;

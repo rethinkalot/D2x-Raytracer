@@ -1457,6 +1457,10 @@ int read_netgame_settings_file(const char *filename, netgame_info *ng, int no_na
 				ng->AllowCustomModelsTextures = strtol(value, NULL, 10);
 			else if (!strcmp(token, "AllowShieldEffects"))
 				ng->AllowShieldEffects = strtol(value, NULL, 10);
+			else if (!strcmp(token, "AllowEnhancedTurning"))
+				ng->AllowEnhancedTurning = strtol(value, NULL, 10);
+			else if (!strcmp(token, "EnhancedTurningMax"))
+				ng->EnhancedTurningMax = strtol(value, NULL, 10);
 			else if (!strcmp(token, "ReducedFlash"))
 				ng->ReducedFlash = strtol(value, NULL, 10);
 			else if (!strcmp(token, "DisableGaussSplash"))
@@ -1535,6 +1539,8 @@ int write_netgame_settings_file(const char *filename, netgame_info *ng, int no_n
 	PHYSFSX_printf(file, "RemoteHitSpark=%i\n", ng->RemoteHitSpark);
 	PHYSFSX_printf(file, "AllowCustomModelsTextures=%i\n", ng->AllowCustomModelsTextures);
 	PHYSFSX_printf(file, "AllowShieldEffects=%i\n", ng->AllowShieldEffects);
+	PHYSFSX_printf(file, "AllowEnhancedTurning=%i\n", ng->AllowEnhancedTurning);
+	PHYSFSX_printf(file, "EnhancedTurningMax=%i\n", ng->EnhancedTurningMax);
 	PHYSFSX_printf(file, "ReducedFlash=%i\n", ng->ReducedFlash);
 	PHYSFSX_printf(file, "DisableGaussSplash=%i\n", ng->DisableGaussSplash);
 	

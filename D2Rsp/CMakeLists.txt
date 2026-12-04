@@ -104,6 +104,10 @@ else()
 add_executable(descent2)
 endif()
 
+if(WIN32)
+	target_sources(descent2 PRIVATE "arch/win32/raytracer-icon.rc") # the Descent icon
+endif()
+
 target_sources(descent2 PRIVATE
 	${UI_SOURCES}
 	${EDITOR_SOURCES}

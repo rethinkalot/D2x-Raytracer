@@ -39,6 +39,10 @@ void g3_remap_interp_colors(void);
 
 // check a polymodel for it's color and return it
 int g3_poly_get_color(ubyte *model_ptr);
+// the vivid colour of a polymodel's flat polygons, 0-255 (0 = none): a laser bolt's colour
+int g3_poly_get_vivid_rgb(ubyte *model_ptr, int rgb[3]);
+// a flat-shaded model's outermost (shell) and innermost (core) colours, 15bpp; 2 = both found
+int g3_poly_get_shell_core(ubyte *model_ptr, int *shell15, int *core15);
 
 #ifdef WORDS_BIGENDIAN
 // routine to convert little to big endian in polygon model data

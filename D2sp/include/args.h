@@ -97,6 +97,24 @@ typedef struct Arg
 	int DbgGlRGBA2Ok;
 	int DbgGlReadPixelsOk;
 	int DbgGlGetTexLevelParamOk;
+	int DbgGlCompat;
+	int DbgGlDebug;
+	int GfxNoHdr;
+	int GfxNoPpl;
+	int GfxBloom;
+	int GfxNoBump;
+	int GfxNoFxaa;
+	int GfxNoLinear;
+	int GfxGrade;
+	int GfxSpec;
+	int GfxNoSoft;
+	int GfxShotLight;
+	int GfxLampGlow;
+	int GfxLaserCore;
+	int GfxHeadlight;
+	int GfxLavaGlow;
+	int GfxShotRadius;
+	int GfxAreaLight;
 #else
 	int DbgSdlHWSurface;
 	int DbgSdlASyncBlit;

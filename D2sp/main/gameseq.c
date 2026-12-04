@@ -58,6 +58,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "palette.h"
 #include "morph.h"
 #include "lighting.h"
+#include "shieldfx.h"
 #include "newdemo.h"
 #include "titles.h"
 #include "collide.h"
@@ -886,6 +887,10 @@ void create_player_appearance_effect(object *player_obj)
 		vm_vec_scale_add(&pos, &player_obj->pos, &player_obj->orient.fvec, fixmul(player_obj->size,flash_dist));
 	else
 		pos = player_obj->pos;
+
+	// Enhanced Lighting Effects: a flare of light, and the shield bubble forming round the ship
+	spawn_light_pulse(&pos);
+	shieldfx_player_spawned(player_obj);
 
 	effect_obj = object_create_explosion(player_obj->segnum, &pos, player_obj->size, VCLIP_PLAYER_APPEARANCE );
 

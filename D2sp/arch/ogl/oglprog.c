@@ -1,6 +1,7 @@
 #include "ogl_init.h"
 #include "oglprog.h"
 #include "dxxerror.h"
+#include "ogl_fx.h"
 
 GLuint ogl_prog_tex2, ogl_prog_tex2m;
 GLuint ogl_tex2_mat, ogl_tex2m_mat;
@@ -67,54 +68,90 @@ GLuint ogl_mk_prog(const char *vert_src, const char *frag_src) {
 
 void ogl_init_prog() {
 	ogl_init_shield_prog(); // shield bubbles (shieldgl.c)
-	ogl_prog_tex2 = ogl_mk_prog("attribute vec3 apos;"
-		"\n attribute vec4 acolor;"
-		"\n attribute vec2 atexcoord;"
-		"\n attribute vec2 atexcoord2;"
-		"\n varying vec2 vtexcoord;"
-		"\n varying vec2 vtexcoord2;"
-		"\n varying vec4 vcolor;"
+	ogl_prog_tex2 = ogl_mk_prog(GX_GLSL_VERSION
+		"in vec3 apos;"
+		"\n in vec4 acolor;"
+		"\n in vec2 atexcoord;"
+		"\n in vec2 atexcoord2;"
+		"\n out vec2 vtexcoord;"
+		"\n out vec2 vtexcoord2;"
+		"\n out vec4 vcolor;"
+		"\n layout(location = 5) in vec4 fx_ctl;" // per-pixel lighting / glow (ogl_fx)
+		"\n uniform mat4 fx_v2w;"
+		"\n out vec3 vwp;"
+		"\n flat out vec4 vctl;"
 		"\n uniform mat4 umat;"
 		"\n void main() {"
 		"\n  gl_Position = umat * vec4(apos, 1.0);"
 		"\n  vcolor = acolor; vtexcoord = atexcoord; vtexcoord2 = atexcoord2;"
+		"\n  vwp = (fx_v2w * vec4(apos, 1.0)).xyz; vctl = fx_ctl;"
 		"\n }",
 		//"precision mediump float;"
-		"\n varying vec2 vtexcoord;"
-		"\n varying vec2 vtexcoord2;"
-		"\n varying vec4 vcolor;"
+		GX_GLSL_VERSION
+		GX_GLSL_ALPHA_TEST // glAlphaFunc, which the fixed pipeline applied after this program
+		OGL_FX_GLSL_LIGHTING
+		"\n in vec3 vwp;"
+		"\n flat in vec4 vctl;"
+		"\n in vec2 vtexcoord;"
+		"\n in vec2 vtexcoord2;"
+		"\n in vec4 vcolor;"
+		"\n out vec4 gx_FragColor;"
 		"\n uniform sampler2D utex;"
 		"\n uniform sampler2D utex2;"
 		"\n void main() {"
-		"\n  vec4 bot = texture2D(utex, vtexcoord), ovl = texture2D(utex2, vtexcoord2);"
+		"\n  vec3 n = fx_normal(vwp);"
+		"\n  vec4 bot = texture(utex, vtexcoord), ovl = texture(utex2, vtexcoord2);"
+		"\n  vec3 nd = normalize(mix(fx_detail(n, vwp, vtexcoord, vctl.z), n, ovl.a));" // the overlay (switches, decals) stays flat
+		"\n  vec4 lit = vcolor;"
+		"\n  if (vctl.x > 0.5) lit.rgb = fx_lit(lit.rgb * fx_cavity(nd, n), fx_dynamic(vwp, nd), vctl.y);"
 		"\n  vec4 c = vec4(mix(bot.rgb, ovl.rgb, ovl.a), bot.a + ovl.a - bot.a * ovl.a);" // same as 1 - (1 - bot.a) * (1 - ovl.a)
-		"\n  gl_FragColor = vcolor * c;"
+		"\n  gx_FragColor = lit * vec4(c.rgb * fx_glow(c.rgb, vctl.y), c.a);"
+		"\n  gx_FragColor.rgb += fx_specular(c.rgb);"
+		"\n  if (!gx_alpha_pass(gx_FragColor.a)) discard;"
 		"\n }");
 
-	ogl_prog_tex2m = ogl_mk_prog("attribute vec3 apos;"
-		"\n attribute vec4 acolor;"
-		"\n attribute vec2 atexcoord;"
-		"\n attribute vec2 atexcoord2;"
-		"\n varying vec2 vtexcoord;"
-		"\n varying vec2 vtexcoord2;"
-		"\n varying vec4 vcolor;"
+	ogl_prog_tex2m = ogl_mk_prog(GX_GLSL_VERSION
+		"in vec3 apos;"
+		"\n in vec4 acolor;"
+		"\n in vec2 atexcoord;"
+		"\n in vec2 atexcoord2;"
+		"\n out vec2 vtexcoord;"
+		"\n out vec2 vtexcoord2;"
+		"\n out vec4 vcolor;"
+		"\n layout(location = 5) in vec4 fx_ctl;" // per-pixel lighting / glow (ogl_fx)
+		"\n uniform mat4 fx_v2w;"
+		"\n out vec3 vwp;"
+		"\n flat out vec4 vctl;"
 		"\n uniform mat4 umat;"
 		"\n void main() {"
 		"\n  gl_Position = umat * vec4(apos, 1.0);"
 		"\n  vcolor = acolor; vtexcoord = atexcoord; vtexcoord2 = atexcoord2;"
+		"\n  vwp = (fx_v2w * vec4(apos, 1.0)).xyz; vctl = fx_ctl;"
 		"\n }",
 		//"precision mediump float;"
-		"\n varying vec2 vtexcoord;"
-		"\n varying vec2 vtexcoord2;"
-		"\n varying vec4 vcolor;"
+		GX_GLSL_VERSION
+		GX_GLSL_ALPHA_TEST // glAlphaFunc, which the fixed pipeline applied after this program
+		OGL_FX_GLSL_LIGHTING
+		"\n in vec3 vwp;"
+		"\n flat in vec4 vctl;"
+		"\n in vec2 vtexcoord;"
+		"\n in vec2 vtexcoord2;"
+		"\n in vec4 vcolor;"
+		"\n out vec4 gx_FragColor;"
 		"\n uniform sampler2D utex;"
 		"\n uniform sampler2D utex2;"
 		"\n uniform sampler2D utex2m;"
 		"\n void main() {"
-		"\n  vec4 bot = texture2D(utex, vtexcoord), ovl = texture2D(utex2, vtexcoord2);"
+		"\n  vec3 n = fx_normal(vwp);"
+		"\n  vec4 bot = texture(utex, vtexcoord), ovl = texture(utex2, vtexcoord2);"
+		"\n  vec3 nd = normalize(mix(fx_detail(n, vwp, vtexcoord, vctl.z), n, ovl.a));" // the overlay (switches, decals) stays flat
+		"\n  vec4 lit = vcolor;"
+		"\n  if (vctl.x > 0.5) lit.rgb = fx_lit(lit.rgb * fx_cavity(nd, n), fx_dynamic(vwp, nd), vctl.y);"
 		"\n  vec4 c = vec4(mix(bot.rgb, ovl.rgb, ovl.a), bot.a + ovl.a - bot.a * ovl.a);" // same as 1 - (1 - bot.a) * (1 - ovl.a)
-		"\n  vec4 mask = texture2D(utex2m, vtexcoord2);"
-		"\n  gl_FragColor = vcolor * vec4(c.rgb, c.a * mask.a);"
+		"\n  vec4 mask = texture(utex2m, vtexcoord2);"
+		"\n  gx_FragColor = lit * vec4(c.rgb * fx_glow(c.rgb, vctl.y), c.a * mask.a);"
+		"\n  gx_FragColor.rgb += fx_specular(c.rgb);"
+		"\n  if (!gx_alpha_pass(gx_FragColor.a)) discard;"
 		"\n }");
 
 	ogl_tex2_mat = glGetUniformLocation(ogl_prog_tex2, "umat");
@@ -130,6 +167,7 @@ void ogl_init_prog() {
 	glUniform1i(glGetUniformLocation(ogl_prog_tex2m, "utex2m"), 2);
 
 	glUseProgram(0);
+	ogl_fx_programs_changed(); // new programs: give them the lights
 }
 
 void ogl_done_prog() {

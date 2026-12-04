@@ -18,6 +18,7 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
  */
 
 #include <stdlib.h>
+#include <math.h>
 #include "dxxerror.h"
 
 #include "interp.h"
@@ -299,6 +300,184 @@ void verify(ubyte *data)
 			Error("invalid polygon model\n");
 		}
 	}
+}
+
+// the colours of all flat polygons of a model (whichever way they face), weighted toward
+// the vivid ones: a laser bolt's coloured shell counts, its white-hot core hardly at all
+static void poly_vivid_sum(ubyte *p, float sum[4])
+{
+	while (w(p) != OP_EOF)
+		switch (w(p)) {
+			case OP_DEFPOINTS:
+				p += w(p+2)*sizeof(struct vms_vector) + 4;
+				break;
+			case OP_DEFP_START:
+				p += w(p+2)*sizeof(struct vms_vector) + 8;
+				break;
+			case OP_FLATPOLY: {
+				int nv = w(p+2), c = w(p+28);
+				float r = ((c>>10)&31) / 31.0f, g = ((c>>5)&31) / 31.0f, b = (c&31) / 31.0f;
+				float mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+				float mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+				float k = mx > 0 ? (mx - mn) / mx : 0;   // saturation
+				k = k * k * mx + 0.001f;
+				sum[0] += r * k; sum[1] += g * k; sum[2] += b * k; sum[3] += k;
+				p += 30 + ((nv&~1)+1)*2;
+				break;
+			}
+			case OP_TMAPPOLY: {
+				int nv = w(p+2);
+				p += 30 + ((nv&~1)+1)*2 + nv*12;
+				break;
+			}
+			case OP_SORTNORM:
+				poly_vivid_sum(p+w(p+28), sum);
+				poly_vivid_sum(p+w(p+30), sum);
+				p += 32;
+				break;
+			case OP_RODBM:
+				p+=36;
+				break;
+			case OP_SUBCALL:
+				poly_vivid_sum(p+w(p+16), sum);
+				p += 20;
+				break;
+			case OP_GLOW:
+				p += 4;
+				break;
+			default:
+				return;
+		}
+}
+
+// The shell and the core of a flat-shaded model (a laser bolt): its polygon colours, by how far
+// from the model's long (z) axis they sit, area-weighted. The outermost colour is the shell,
+// the innermost the core.
+#define SC_MAX_COLORS 16
+#define SC_MAX_POINTS 1000
+typedef struct {
+	vms_vector pts[SC_MAX_POINTS];
+	int ncolors;
+	int color[SC_MAX_COLORS];
+	float rsum[SC_MAX_COLORS], area[SC_MAX_COLORS];
+} shell_core_info;
+
+static void poly_shell_core_walk(ubyte *p, shell_core_info *sc)
+{
+	while (w(p) != OP_EOF)
+		switch (w(p)) {
+			case OP_DEFPOINTS: {
+				int n = w(p+2), i;
+				for (i = 0; i < n && i < SC_MAX_POINTS; i++)
+					sc->pts[i] = vp(p+4)[i];
+				p += w(p+2)*sizeof(struct vms_vector) + 4;
+				break;
+			}
+			case OP_DEFP_START: {
+				int n = w(p+2), st = w(p+4), i;
+				for (i = 0; i < n && st + i < SC_MAX_POINTS; i++)
+					if (st + i >= 0)
+						sc->pts[st + i] = vp(p+8)[i];
+				p += w(p+2)*sizeof(struct vms_vector) + 8;
+				break;
+			}
+			case OP_FLATPOLY: {
+				int nv = w(p+2), c = w(p+28), i, k;
+				float cx = 0, cy = 0, area = 0;
+				short *idx = wp(p+30);
+				for (i = 0; i < nv; i++)
+				{
+					int v = idx[i];
+					if (v < 0 || v >= SC_MAX_POINTS)
+						break;
+					cx += f2fl(sc->pts[v].x);
+					cy += f2fl(sc->pts[v].y);
+				}
+				if (i == nv && nv >= 3)
+				{
+					// fan area
+					for (i = 1; i + 1 < nv; i++)
+					{
+						vms_vector *a0 = &sc->pts[idx[0]], *a1 = &sc->pts[idx[i]], *a2 = &sc->pts[idx[i+1]];
+						float ux = f2fl(a1->x - a0->x), uy = f2fl(a1->y - a0->y), uz = f2fl(a1->z - a0->z);
+						float vx = f2fl(a2->x - a0->x), vy = f2fl(a2->y - a0->y), vz = f2fl(a2->z - a0->z);
+						float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+						area += 0.5f * sqrtf(nx * nx + ny * ny + nz * nz);
+					}
+					cx /= nv; cy /= nv;
+					for (k = 0; k < sc->ncolors && sc->color[k] != c; k++)
+						;
+					if (k < SC_MAX_COLORS)
+					{
+						if (k == sc->ncolors)
+						{
+							sc->color[k] = c;
+							sc->rsum[k] = sc->area[k] = 0;
+							sc->ncolors++;
+						}
+						area += 1e-6f;
+						sc->rsum[k] += sqrtf(cx * cx + cy * cy) * area;
+						sc->area[k] += area;
+					}
+				}
+				p += 30 + ((nv&~1)+1)*2;
+				break;
+			}
+			case OP_TMAPPOLY: {
+				int nv = w(p+2);
+				p += 30 + ((nv&~1)+1)*2 + nv*12;
+				break;
+			}
+			case OP_SORTNORM:
+				poly_shell_core_walk(p+w(p+28), sc);
+				poly_shell_core_walk(p+w(p+30), sc);
+				p += 32;
+				break;
+			case OP_RODBM:
+				p+=36;
+				break;
+			case OP_SUBCALL:
+				poly_shell_core_walk(p+w(p+16), sc);
+				p += 20;
+				break;
+			case OP_GLOW:
+				p += 4;
+				break;
+			default:
+				return;
+		}
+}
+
+int g3_poly_get_shell_core(ubyte *p, int *shell15, int *core15)
+{
+	static shell_core_info sc;
+	int k, out = -1, in = -1;
+	float rout = -1, rin = 1e30f;
+	sc.ncolors = 0;
+	poly_shell_core_walk(p, &sc);
+	for (k = 0; k < sc.ncolors; k++)
+	{
+		float r = sc.area[k] > 0 ? sc.rsum[k] / sc.area[k] : 0;
+		if (r > rout) { rout = r; out = k; }
+		if (r < rin) { rin = r; in = k; }
+	}
+	if (out < 0)
+		return 0;
+	*shell15 = sc.color[out];
+	*core15 = sc.color[in];
+	return out == in ? 1 : 2;
+}
+
+int g3_poly_get_vivid_rgb(ubyte *p, int rgb[3])
+{
+	float sum[4] = { 0, 0, 0, 0 };
+	poly_vivid_sum(p, sum);
+	if (sum[3] <= 0)
+		return 0;
+	rgb[0] = (int)(sum[0] / sum[3] * 255.0f + 0.5f);
+	rgb[1] = (int)(sum[1] / sum[3] * 255.0f + 0.5f);
+	rgb[2] = (int)(sum[2] / sum[3] * 255.0f + 0.5f);
+	return rgb[0] + rgb[1] + rgb[2] > 0;
 }
 
 // check a polymodel for it's color and return it

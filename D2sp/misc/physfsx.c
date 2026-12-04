@@ -20,11 +20,11 @@
 #include "object.h"
 #include "newdemo.h"
 
-static int Texture_dir_ok; // -texturedir: 1 added, -1 could not open it (reported once the console is up)
-
 // Initialise PhysicsFS, set up basic search paths and add arguments from .ini file.
 // The .ini file can be in either the user directory or the same directory as the program.
 // The user directory is searched first.
+static int Texture_dir_ok; // -texturedir: 1 added, -1 could not open it (reported once the console is up)
+
 void PHYSFSX_init(int argc, char *argv[])
 {
 #if defined(__unix__) || defined(__APPLE__) || defined(__MACH__)
@@ -144,7 +144,7 @@ void PHYSFSX_init(int argc, char *argv[])
 #endif
 	
 	PHYSFSX_addRelToSearchPath("data", 1);	// 'Data' subdirectory
-
+	
 	// One shared folder for texture packs (.dxa and loose .png), so every game folder can use the same copy.
 	// Searched last: a file in the game's own folder or Data still wins.
 	if (GameArg.SysTextureDir)

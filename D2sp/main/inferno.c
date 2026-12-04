@@ -187,6 +187,24 @@ void print_commandline_help()
 	printf( "  -gl_rgba2_ok <n>              Override DbgGlRGBA2Ok (default: 1)\n");
 	printf( "  -gl_readpixels_ok <n>         Override DbgGlReadPixelsOk (default: 1)\n");
 	printf( "  -gl_gettexlevelparam_ok <n>   Override DbgGlGetTexLevelParamOk (default: 1)\n");
+	printf( "  -glcompat                     Don't ask for an OpenGL core profile context\n");
+	printf( "  -gldebug                      Log OpenGL errors from the driver to the console\n");
+	printf( "  -nohdr                        No HDR, tone mapping or bloom in the 3D view\n");
+	printf( "  -bloom <n>                    Bloom strength in percent (default: 100, 0 = off)\n");
+	printf( "  -noppl                        Dynamic lights per vertex, as before (no per-pixel lighting)\n");
+	printf( "  -nobump                       No surface relief from the wall textures\n");
+	printf( "  -nofxaa                       No FXAA edge smoothing (used when multisampling is off)\n");
+	printf( "  -nolinear                     Overlapping dynamic lights add up as before (not in linear light)\n");
+	printf( "  -grade <n>                    Colour grade strength in percent (default: 40, 0 = off)\n");
+	printf( "  -spec <n>                     Shine of dynamic lights on metal, in percent (default: 100, 0 = off)\n");
+	printf( "  -nosoft                       Sprites cut by walls, as before (no soft edges or glow)\n");
+	printf( "  -shotlight <n>                Brightness of shots' light on walls in percent (default: 102)\n");
+	printf( "  -lampglow <n>                 Glow of lamps and light fixtures in percent (default: 40, 100 = full)\n");
+	printf( "  -lasercore <n>                How hot the core of a shot glows in percent (default: 100, 0 = like its shell)\n");
+	printf( "  -headlight <n>                Headlight brightness in percent (default: 100)\n");
+	printf( "  -lavaglow <n>                 Glow of lava in percent (default: 35, 100 = like a lamp)\n");
+	printf( "  -shotradius <n>               How far a shot's light reaches, in game units (default: 35, 0 = the game's own)\n");
+	printf( "  -arealight <n>                The mine's own light in percent (default: 115; lamps themselves a little dimmer)\n");
 #else
 	printf( "  -hwsurface                    Use SDL HW Surface\n");
 	printf( "  -asyncblit                    Use queued blits over SDL. Can speed up rendering\n");

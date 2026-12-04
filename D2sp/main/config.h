@@ -55,6 +55,8 @@ typedef struct Cfg
 	// single player always honours it, multiplayer only when the netgame allows
 	// it, and the menu item is a check that reads "on" in both cases.
 	int ReducedFlash;
+	int ReducedShieldFlash; // your own shield / invulnerability bubble only faint when you are hit (shieldgl.c)
+	int Hdr;  // OpenGL effects: HDR (bloom, tone curve, soft sprites, cockpit reflections); -nohdr still forces it off
 	int FPSIndicator;
 	int FOV; // horizontal field of view in degrees, 90-120 (90 = stock Descent at 16:9; same math as the raytracer)
 	int Grabinput;

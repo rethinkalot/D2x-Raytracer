@@ -35,6 +35,7 @@ typedef struct RT_ShieldBubble
 	float destabilizing;      // 1 when shields are critical
 	float self_bubble;        // 1 = your own ship seen from inside
 	float charging;           // 0..1 energy-to-shield transfer in progress
+	float spawning;           // 0..1 the spawn-in bubble (your own: a visible layer from inside)
 } RT_ShieldBubble;
 
 typedef struct RT_ShieldEffects

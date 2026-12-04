@@ -32,6 +32,9 @@ int ogl_init_load_library(void);
 #  define GL_CLAMP_TO_EDGE GL_CLAMP
 # endif
 #endif
+#ifndef OGLES
+#include "ogl_gx.h" // the fixed-function calls on a core-profile context
+#endif
 
 #include "gr.h"
 #include "palette.h"

@@ -21,6 +21,7 @@ build
 *.rar
 *.tar
 *.zip
+!download/*.zip
 
 # Logs and databases #
 ######################

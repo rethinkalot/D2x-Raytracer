@@ -24,6 +24,10 @@ void cockpit3d_reload_config(void);
 // Draws the cockpit for the current view. Call between g3_start_frame() and
 // g3_end_frame(), after the mine has been rendered.
 void cockpit3d_draw(void);
+// Cloaked with the see-through cockpit: draws the main view over the whole screen (the
+// mine shows through the lower cockpit too), framed exactly as the normal view. 1 when it
+// drew the view, 0 when the normal render_frame should.
+int cockpit3d_render_cloaked_view(void);
 
 // The GL context's textures/buffers are going away (resolution change etc.).
 void cockpit3d_free_gl(void);

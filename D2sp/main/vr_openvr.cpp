@@ -35,6 +35,7 @@
 #ifdef _WIN32
 #include <windows.h>    // wglGetCurrentContext
 #endif
+#include "ogl_gx.h"     // the fixed-function calls below run on the core-profile layer
 #ifdef VR_SELFTEST
 void *vr_selftest_current_context();   // headless test harness only
 #endif
@@ -562,25 +563,46 @@ void Quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, 
 bool UseKeyProgram()
 {
 	if (!keyProg && !keyProgFailed) {
-		static const char *source =
-			"uniform sampler2D tex;\n"
+		static const char *vertexSource =
+			GX_GLSL_VERSION
+			"layout(location = 0) in vec4 gx_Vertex;\n"
+			"layout(location = 2) in vec4 gx_MultiTexCoord0;\n"
+			"uniform mat4 gx_MVP, gx_TexMatrix;\n"
+			"out vec2 v_tex;\n"
 			"void main() {\n"
-			"  vec4 c = texture2D(tex, gl_TexCoord[0].xy);\n"
-			"  if (max(c.r, max(c.g, c.b)) < 0.004) discard;\n"
-			"  gl_FragColor = vec4(c.rgb, 1.0);\n"
+			"  gl_Position = gx_MVP * gx_Vertex;\n"
+			"  v_tex = (gx_TexMatrix * gx_MultiTexCoord0).xy;\n"
 			"}\n";
-		GLuint shader = glCreateShader(GL_FRAGMENT_SHADER);
-		glShaderSource(shader, 1, &source, nullptr);
-		glCompileShader(shader);
+		static const char *source =
+			GX_GLSL_VERSION
+			"uniform sampler2D tex;\n"
+			"in vec2 v_tex;\n"
+			"out vec4 gx_FragColor;\n"
+			"void main() {\n"
+			"  vec4 c = texture(tex, v_tex);\n"
+			"  if (max(c.r, max(c.g, c.b)) < 0.004) discard;\n"
+			"  gx_FragColor = vec4(c.rgb, 1.0);\n"
+			"}\n";
+		GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
+		glShaderSource(vertexShader, 1, &vertexSource, nullptr);
+		glCompileShader(vertexShader);
 		GLint ok = 0;
-		glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+		glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &ok);
+		GLuint shader = glCreateShader(GL_FRAGMENT_SHADER);
+		if (ok) {
+			glShaderSource(shader, 1, &source, nullptr);
+			glCompileShader(shader);
+			glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+		}
 		GLuint program = 0;
 		if (ok) {
 			program = glCreateProgram();
+			glAttachShader(program, vertexShader);
 			glAttachShader(program, shader);
 			glLinkProgram(program);
 			glGetProgramiv(program, GL_LINK_STATUS, &ok);
 		}
+		glDeleteShader(vertexShader);
 		glDeleteShader(shader);
 		if (!ok) {
 			if (program) glDeleteProgram(program);

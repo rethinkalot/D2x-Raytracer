@@ -36,6 +36,13 @@
 #include "render.h"          // game_fov()
 #include "cockpit3d.h"
 #include "vr.h"
+#include "player.h"          // cloak
+#include "playsave.h"        // cockpit mode
+#include "powerup.h"         // the cloak pickup's colour
+#include "vclip.h"
+#include "piggy.h"
+#include "shieldfx.h"         // the invulnerability bubble lights the cockpit
+#include "ogl_fx.h"          // anisotropic filtering, the view's lights and its picture
 
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
@@ -123,6 +130,9 @@ static GLuint c3d_prog;
 static GLint c3d_u_base, c3d_u_norm, c3d_u_mr, c3d_u_hud;
 static GLint c3d_u_has_base, c3d_u_has_norm, c3d_u_has_mr, c3d_u_screen;
 static GLint c3d_u_color, c3d_u_metal, c3d_u_rough, c3d_u_ambient, c3d_u_key, c3d_u_keydir, c3d_u_hud_gain;
+static GLint c3d_u_nl, c3d_u_lp, c3d_u_lc, c3d_u_env, c3d_u_has_env;
+static GLint c3d_u_cloak, c3d_u_time, c3d_u_cloak_col, c3d_u_bubble;
+#define C3D_MAX_LIGHTS 16   // the nearest/strongest of the view's moving lights light the cockpit
 
 // ---------------------------------------------------------------------------
 // File access through PhysFS, so the assets are found next to the game the
@@ -642,6 +652,7 @@ static GLuint c3d_upload_texture(const char *path)
 	if (glGenerateMipmap) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 		glGenerateMipmap(GL_TEXTURE_2D);
+		ogl_fx_texture_aniso();
 	} else
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	stbi_image_free(pixels);
@@ -649,52 +660,70 @@ static GLuint c3d_upload_texture(const char *path)
 }
 
 // ---------------------------------------------------------------------------
-// Material shader (GLSL 1.20, fixed-function matrices so it fits the game's
-// GL 2.x renderer). Base colour x metal/roughness, normal mapped, lit by the
+// Material shader (GLSL 3.30 core; the matrices and the vertex, normal and
+// texcoord arrays come from the game's GL layer, ogl_gx). Base colour x metal/roughness, normal mapped, lit by the
 // room light (ambient) and a key light coming in through the canopy.
 
 static const char *c3d_vs_src =
-	"#version 120\n"
-	"attribute vec3 a_tan;\n"
-	"attribute vec3 a_bit;\n"
-	"varying vec2 v_uv;\n"
-	"varying vec3 v_pos, v_n, v_t, v_b;\n"
+	GX_GLSL_VERSION
+	"layout(location = 0) in vec4 gx_Vertex;\n"
+	"layout(location = 2) in vec4 gx_MultiTexCoord0;\n"
+	"layout(location = 4) in vec3 gx_Normal;\n"
+	"in vec3 a_tan;\n"
+	"in vec3 a_bit;\n"
+	"uniform mat4 gx_ModelView, gx_Projection;\n"
+	"uniform mat3 gx_NormalMatrix;\n"
+	"out vec2 v_uv;\n"
+	"out vec3 v_pos, v_n, v_t, v_b;\n"
 	"void main() {\n"
-	"	vec4 ep = gl_ModelViewMatrix * gl_Vertex;\n"
-	"	mat3 mv = mat3(gl_ModelViewMatrix);\n"
+	"	vec4 ep = gx_ModelView * gx_Vertex;\n"
+	"	mat3 mv = mat3(gx_ModelView);\n"
 	"	v_pos = ep.xyz;\n"
-	"	v_n = gl_NormalMatrix * gl_Normal;\n"
+	"	v_n = gx_NormalMatrix * gx_Normal;\n"
 	"	v_t = mv * a_tan;\n"
 	"	v_b = mv * a_bit;\n"
-	"	v_uv = gl_MultiTexCoord0.xy;\n"
-	"	gl_Position = gl_ProjectionMatrix * ep;\n"
+	"	v_uv = gx_MultiTexCoord0.xy;\n"
+	"	gl_Position = gx_Projection * ep;\n"
 	"}\n";
 
 static const char *c3d_fs_src =
-	"#version 120\n"
+	GX_GLSL_VERSION
 	"uniform sampler2D u_base, u_norm, u_mr, u_hud;\n"
 	"uniform int u_has_base, u_has_norm, u_has_mr, u_screen;\n"
 	"uniform vec4 u_color;\n"
 	"uniform float u_metal, u_rough, u_hud_gain;\n"
 	"uniform vec3 u_ambient, u_key, u_keydir;\n"
-	"varying vec2 v_uv;\n"
-	"varying vec3 v_pos, v_n, v_t, v_b;\n"
+	/* the moving lights around the ship (shots, explosions, flares...), in eye space: */
+	/* xyz position, w radius (0 = none), rgb colour (already dimmed when the hull is in the way), a range */
+	"uniform int u_nl;\n"
+	"uniform vec4 u_lp[16], u_lc[16];\n"
+	/* the view drawn so far, small and blurred: what the cockpit reflects, and the colour of the room */
+	"uniform sampler2D u_env;\n"
+	"uniform int u_has_env;\n"
+	/* cloaked: 0 = solid, 1 = see-through (35%) with a shimmer; u_time in seconds */
+	"uniform float u_cloak, u_time;\n"
+	"uniform vec3 u_cloak_col;\n"
+	"uniform vec3 u_bubble;\n"   /* your invulnerability bubble's light round the cockpit (0 = none) */   /* the cloak pickup's colour, brightest channel 1 */
+	"in vec2 v_uv;\n"
+	"in vec3 v_pos, v_n, v_t, v_b;\n"
+	"out vec4 gx_FragColor;\n"
 	"void main() {\n"
 	"	if (u_screen != 0) {\n"
 	"		// HUD texture is rendered upside down relative to glTF UVs\n"
-	"		vec3 h = texture2D(u_hud, vec2(v_uv.x, 1.0 - v_uv.y)).rgb * u_hud_gain;\n"
-	"		gl_FragColor = vec4(h, 1.0);\n"
+	"		vec3 h = texture(u_hud, vec2(v_uv.x, 1.0 - v_uv.y)).rgb * u_hud_gain;\n"
+	"		gx_FragColor = vec4(h, 1.0);\n"
 	"		return;\n"
 	"	}\n"
 	"	vec4 base = u_color;\n"
-	"	if (u_has_base != 0) base *= texture2D(u_base, v_uv);\n"
+	"	if (u_has_base != 0) base *= texture(u_base, v_uv);\n"
 	"	float metal = u_metal, rough = u_rough;\n"
-	"	if (u_has_mr != 0) { vec4 mr = texture2D(u_mr, v_uv); rough *= mr.g; metal *= mr.b; }\n"
+	"	if (u_has_mr != 0) { vec4 mr = texture(u_mr, v_uv); rough *= mr.g; metal *= mr.b; }\n"
 	"	vec3 N = normalize(v_n);\n"
 	"	vec3 V = normalize(-v_pos);\n"
 	"	if (dot(N, V) < 0.0) N = -N;\n"
+	"	vec3 Ng = N;\n"   /* the surface without its normal-map detail */
 	"	if (u_has_norm != 0) {\n"
-	"		vec3 tn = texture2D(u_norm, v_uv).xyz * 2.0 - 1.0;\n"
+	"		vec3 tn = texture(u_norm, v_uv).xyz * 2.0 - 1.0;\n"
 	"		vec3 T = normalize(v_t - N * dot(N, v_t));\n"
 	"		vec3 B = normalize(v_b - N * dot(N, v_b));\n"
 	"		N = normalize(tn.x * T + tn.y * B + tn.z * N);\n"
@@ -708,8 +737,77 @@ static const char *c3d_fs_src =
 	"	vec3 F0 = mix(vec3(0.04), base.rgb, metal);\n"
 	"	vec3 diff = base.rgb * (1.0 - metal);\n"
 	"	vec3 env = F0 * (1.0 - 0.6 * rough);\n"   /* stand-in for reflections */
-	"	vec3 col = u_ambient * (diff + env) + u_key * ndl * (diff + F0 * (spec + 0.35));\n"
-	"	gl_FragColor = vec4(col, 1.0);\n"
+	"	vec3 amb = u_ambient;\n"
+	"	if (u_has_env != 0) {\n"
+	/* the room's colour tints the light around the cockpit (a red lava room, a blue ice cave) */
+	"		vec3 avg = textureLod(u_env, vec2(0.5, 0.6), 20.0).rgb;\n"
+	"		float al = dot(avg, vec3(0.2126, 0.7152, 0.0722));\n"
+	"		if (al > 0.002) amb *= mix(vec3(1.0), clamp(avg / al, 0.0, 2.5), 0.35);\n"
+	/* reflections: the view in the reflected direction, blurrier the rougher the surface, */
+	/* what's behind (not on screen) reflects as the room's average colour */
+	"		vec3 R = reflect(-V, N);\n"
+	"		vec2 ruv = clamp(vec2(0.5) + 0.5 * R.xy / (abs(R.z) + 0.6), vec2(0.0), vec2(1.0));\n"
+	"		float lod = 2.0 + rough * 4.0;\n"
+	"		vec3 seen = mix(textureLod(u_env, ruv, lod).rgb, avg, smoothstep(-0.2, 0.4, R.z));\n"
+	"		env = F0 * (1.0 - 0.6 * rough) * min(seen * 1.4, vec3(1.5));\n"
+	"	}\n"
+	/* Room light that follows the normal map, so grooves and panel lines show from
+	   every angle: brighter where the detail tilts up or toward you, darker in the
+	   creases. A flat surface gets exactly the old ambient (all terms are 0 or 1 there). */
+	"	float relief = 1.0 + 0.45 * (N.y - Ng.y) + 0.35 * (dot(N, V) - dot(Ng, V));\n"
+	"	relief *= mix(0.55, 1.0, clamp(dot(N, Ng), 0.0, 1.0));\n"
+	"	relief = max(relief, 0.0);\n"
+	"	vec3 col = amb * relief * diff + (u_has_env != 0 ? env : u_ambient * relief * env) + u_key * ndl * (diff + F0 * (spec + 0.35));\n"
+	/* the moving lights: lasers, explosions and flares light the cockpit from where they are */
+	"	for (int i = 0; i < u_nl; i++) {\n"
+	"		vec3 d = u_lp[i].xyz - v_pos;\n"
+	"		float dist = length(d), range = u_lc[i].w;\n"
+	"		if (dist >= range) continue;\n"
+	"		float k = (1.0 - smoothstep(0.7 * range, range, dist)) / max(dist, 4.0);\n"
+	"		if (u_lp[i].w > 0.0) {\n"
+	"			if (dist >= u_lp[i].w) continue;\n"
+	"			float f = 1.0 - dist * dist / (u_lp[i].w * u_lp[i].w);\n"
+	"			k *= f * f;\n"
+	"		}\n"
+	"		vec3 Ld = d / max(dist, 1e-4);\n"
+	"		float nl = max(dot(N, Ld), 0.0);\n"
+	"		float sp = pow(max(dot(N, normalize(Ld + V)), 0.0), shin) * (shin + 8.0) / 25.1327;\n"
+	"		col += u_lc[i].rgb * (k * nl) * (diff + F0 * (sp + 0.35));\n"
+	"	}\n"
+	/* Cloaked: the hull turns to glass. 35% visible, more toward the edges that face
+	   sideways (so its shape still reads), tinted cool, with ripples of light running
+	   across it. The ripples follow the view direction, so they don't depend on the
+	   model's size. */
+	/* Invulnerable: the bubble round the ship lights the cockpit from all around (glancing
+	   surfaces catch the most), and the hull shimmers like the cloak's, but solid and in the
+	   invulnerability colours: ripples of navy blue running into silver, brighter toward the
+	   edges that face sideways. */
+	"	if (u_bubble.r + u_bubble.g + u_bubble.b > 0.0) {\n"
+	"		float around = 0.55 + 0.45 * (1.0 - abs(dot(Ng, V)));\n"
+	"		col += u_bubble * (diff * 0.35 * around + F0 * 0.4);\n"
+	"		float k = clamp(dot(u_bubble, vec3(0.3333)) * 7.0, 0.0, 1.0);\n"
+	"		float fres = pow(1.0 - clamp(abs(dot(Ng, V)), 0.0, 1.0), 2.0);\n"
+	"		vec3 dir = normalize(v_pos);\n"
+	"		float w1 = sin(dir.x * 23.0 + dir.y * 9.0 - u_time * 3.3);\n"
+	"		float w2 = sin(dir.y * 19.0 - dir.x * 7.0 + u_time * 2.1 + w1 * 0.8);\n"
+	"		float rip = pow(clamp(0.5 + 0.25 * (w1 + w2), 0.0, 1.0), 3.0);\n"
+	"		vec3 navy = vec3(0.05, 0.12, 1.0), silver = vec3(0.80, 0.85, 0.95);\n"
+	"		vec3 deep = vec3(0.012, 0.035, 0.40);\n"   /* the shimmer's blue: a dark navy */
+	"		col = mix(col, col * (0.6 + 0.6 * navy), 0.3 * k);\n"
+	"		col += mix(deep, silver, rip) * (0.04 + 0.35 * fres + 0.30 * rip * (0.3 + fres)) * k;\n"
+	"	}\n"
+	"	float alpha = 1.0;\n"
+	"	if (u_cloak > 0.0) {\n"
+	"		float fres = pow(1.0 - clamp(abs(dot(Ng, V)), 0.0, 1.0), 2.0);\n"
+	"		vec3 dir = normalize(v_pos);\n"
+	"		float w1 = sin(dir.x * 23.0 + dir.y * 9.0 - u_time * 3.3);\n"
+	"		float w2 = sin(dir.y * 19.0 - dir.x * 7.0 + u_time * 2.1 + w1 * 0.8);\n"
+	"		float rip = pow(clamp(0.5 + 0.25 * (w1 + w2), 0.0, 1.0), 3.0);\n"
+	"		col = mix(col, col * (0.6 + 0.6 * u_cloak_col), 0.5 * u_cloak);\n"
+	"		col += u_cloak_col * (0.04 + 0.35 * fres + 0.30 * rip * (0.3 + fres)) * u_cloak;\n"
+	"		alpha = clamp(mix(1.0, 0.35, u_cloak) + 0.25 * fres * u_cloak, 0.0, 1.0);\n"
+	"	}\n"
+	"	gx_FragColor = vec4(col, alpha);\n"
 	"}\n";
 
 static GLuint c3d_compile(GLenum type, const char *src)
@@ -775,6 +873,15 @@ static void c3d_build_program(void)
 	c3d_u_key      = glGetUniformLocation(c3d_prog, "u_key");
 	c3d_u_keydir   = glGetUniformLocation(c3d_prog, "u_keydir");
 	c3d_u_hud_gain = glGetUniformLocation(c3d_prog, "u_hud_gain");
+	c3d_u_nl       = glGetUniformLocation(c3d_prog, "u_nl");
+	c3d_u_lp       = glGetUniformLocation(c3d_prog, "u_lp");
+	c3d_u_lc       = glGetUniformLocation(c3d_prog, "u_lc");
+	c3d_u_env      = glGetUniformLocation(c3d_prog, "u_env");
+	c3d_u_has_env  = glGetUniformLocation(c3d_prog, "u_has_env");
+	c3d_u_cloak    = glGetUniformLocation(c3d_prog, "u_cloak");
+	c3d_u_time     = glGetUniformLocation(c3d_prog, "u_time");
+	c3d_u_cloak_col = glGetUniformLocation(c3d_prog, "u_cloak_col");
+	c3d_u_bubble   = glGetUniformLocation(c3d_prog, "u_bubble");
 }
 
 static void c3d_build_hud_target(void)
@@ -969,6 +1076,201 @@ static void c3d_bind_tex(GLenum unit, GLuint tex)
 	glBindTexture(GL_TEXTURE_2D, tex);
 }
 
+// The view's moving lights (shots, explosions, flares, glowing robots...) into the cockpit
+// shader, in its eye space: the strongest few, dimmed where the hull is between them and
+// the canopy. The ship's own lights (its glow, its headlight) don't light its inside.
+static void c3d_set_lights(const c3d_mat4 *view)
+{
+	const float (*lp)[4], (*lc)[4], (*ld)[4];
+	float pos[C3D_MAX_LIGHTS][4], col[C3D_MAX_LIGHTS][4], score[C3D_MAX_LIGHTS];
+	int n = ogl_fx_light_list(&lp, &lc, &ld), i, j, count = 0;
+	float sx = f2fl(Viewer->pos.x), sy = f2fl(Viewer->pos.y), sz = f2fl(Viewer->pos.z);
+
+	for (i = 0; i < n; i++)
+	{
+		float dx = lp[i][0] - sx, dy = lp[i][1] - sy, dz = lp[i][2] - sz;
+		float dist = sqrtf(dx * dx + dy * dy + dz * dz), fwd, up, w, s;
+		int slot;
+		if ((int)(lc[i][3] + 0.5f) == OGL_FX_LIGHT_HEADLIGHT || dist < 0.5f || dist >= lp[i][3])
+			continue;
+		if (ld[i][3] > 0.0f && dist >= ld[i][3])
+			continue;
+		// light reaches the inside through the canopy (ahead and above), not through the hull
+		fwd = (dx * f2fl(Viewer->orient.fvec.x) + dy * f2fl(Viewer->orient.fvec.y) + dz * f2fl(Viewer->orient.fvec.z)) / dist;
+		up = (dx * f2fl(Viewer->orient.uvec.x) + dy * f2fl(Viewer->orient.uvec.y) + dz * f2fl(Viewer->orient.uvec.z)) / dist;
+		w = c3d_clampf((0.85f * fwd + 0.5f * up + 0.25f) / 0.6f, 0.0f, 1.0f);
+		w = w * w * (3.0f - 2.0f * w);
+		if (w < 0.01f)
+			continue;
+		s = w * (lc[i][0] + lc[i][1] + lc[i][2]) / (dist > 4.0f ? dist : 4.0f);
+		if (count < C3D_MAX_LIGHTS)
+			slot = count++;
+		else
+		{
+			// full: replace the weakest, if this one matters more
+			slot = 0;
+			for (j = 1; j < count; j++)
+				if (score[j] < score[slot])
+					slot = j;
+			if (score[slot] >= s)
+				continue;
+		}
+		for (j = 0; j < 3; j++)
+			pos[slot][j] = view->m[j][0] * lp[i][0] + view->m[j][1] * lp[i][1] + view->m[j][2] * lp[i][2] + view->m[j][3];
+		pos[slot][3] = ld[i][3];
+		col[slot][0] = lc[i][0] * w; col[slot][1] = lc[i][1] * w; col[slot][2] = lc[i][2] * w;
+		col[slot][3] = lp[i][3];
+		score[slot] = s;
+	}
+	glUniform1i(c3d_u_nl, count);
+	if (count)
+	{
+		glUniform4fv(c3d_u_lp, count, pos[0]);
+		glUniform4fv(c3d_u_lc, count, col[0]);
+	}
+}
+
+// Cloaked (Enhanced Lighting Effects): how see-through the cockpit is, 0 (solid) to 1.
+// It fades in and out over half a second (no flicker as the cloak runs out: the game's own
+// warning is enough).
+static float c3d_cloak_amount(void)
+{
+	static float amount = 0.0f;
+	static fix64 last = 0;
+	fix64 dt = GameTime64 - last;
+	int cloaked = Viewer == ConsoleObject && Player_num >= 0 && Player_num < MAX_PLAYERS &&
+		(Players[Player_num].flags & PLAYER_FLAGS_CLOAKED) && enhanced_lighting_effects_on();
+	float step;
+
+	last = GameTime64;
+	if (dt < 0 || dt > F1_0 / 4)
+		dt = 0; // new level, or the second eye of the same frame
+	step = f2fl((fix)dt) * 2.0f;
+	amount = cloaked ? (amount + step < 1.0f ? amount + step : 1.0f) : (amount - step > 0.0f ? amount - step : 0.0f);
+	return amount;
+}
+
+extern int g3_scale_override;
+extern vms_vector g3_scale_override_vec;
+
+// The desktop 3D cockpit's world view covers only the top of the screen (the cockpit model
+// hides the rest). See-through when cloaked, the mine has to go on below it, so for those
+// frames the view is drawn over the whole screen height with the same framing: the same
+// scale, and the projection's centre where the short view had it (an off-centre frustum,
+// the way the VR eyes do it). Culling uses a symmetric frustum that takes in the lot.
+int cockpit3d_render_cloaked_view(void)
+{
+	grs_canvas full, *prev = grd_curcanv;
+	int w, hv, h;
+	fix s, wx, wy;
+	float aspect = 16.0f / 9.0f, hf, v, zoom, sx, sy, b, ty;
+
+	if (PlayerCfg.CurrentCockpitMode != CM_MODEL_3D || VR_eye_pass || !c3d_gl_ready || !c3d_prog || !c3d_vbo)
+		return 0;
+	if (!Viewer || Viewer->type != OBJ_PLAYER || !cockpit3d_available() || c3d_cloak_amount() <= 0.0f)
+		return 0;
+	w = grd_curcanv->cv_bitmap.bm_w;
+	hv = grd_curcanv->cv_bitmap.bm_h;
+	h = grd_curscreen->sc_h - grd_curcanv->cv_bitmap.bm_y;
+	if (w <= 0 || hv <= 0 || h <= hv + 1)
+		return 0;
+
+	// what the normal view's scale is (g3_start_frame, render_fov_zoom, scale_matrix), as x, y with z = 1
+	s = fixmuldiv(grd_curscreen->sc_aspect, hv, w);
+	if (s <= F1_0) { wx = s; wy = F1_0; }
+	else { wx = F1_0; wy = fixdiv(F1_0, s); }
+	if (grd_curscreen->sc_w > 0 && grd_curscreen->sc_h > 0)
+		aspect = (float)grd_curscreen->sc_w / (float)grd_curscreen->sc_h;
+	hf = (float)game_fov() * (COCKPIT3D_PI / 180.0f);
+	v = 2.0f * atanf(tanf(hf * 0.5f) / aspect);
+	zoom = tanf(v * 0.5f);
+	if (zoom < 0.01f)
+		zoom = 0.01f;
+	sx = f2fl(wx) / zoom;
+	sy = f2fl(wy) / zoom;
+
+	// the short view's y runs -1..1; the whole screen down from its top edge runs 1..b
+	b = 1.0f - 2.0f * (float)h / (float)hv;
+	ty = -b;
+	g3_scale_override = 1;
+	g3_scale_override_vec.x = fl2f(sx);
+	g3_scale_override_vec.y = fl2f(sy / ty);
+	g3_scale_override_vec.z = F1_0;
+	ogl_vr_frustum[0] = -1.0f;
+	ogl_vr_frustum[1] = 1.0f;
+	ogl_vr_frustum[2] = -1.0f;
+	ogl_vr_frustum[3] = 1.0f / ty;
+	ogl_vr_frustum_active = 1;
+
+	full = *grd_curcanv;
+	full.cv_bitmap.bm_h = h;
+	gr_set_current_canvas(&full);
+	render_frame(0, 0);
+	gr_set_current_canvas(prev);
+
+	ogl_vr_frustum_active = 0;
+	g3_scale_override = 0;
+	return 1;
+}
+
+// The cloak's tint and shimmer: the colour of the cloak pickup itself (the average of its
+// animation's frames, as the game lights the walls with it), strongest channel 1. Worked
+// out once; a soft violet if the pickup gives nothing usable.
+static void c3d_cloak_color(float out[3])
+{
+	static float col[3];
+	static int have = 0;
+	if (!have)
+	{
+		float r = 0, g = 0, b = 0, mx;
+		int v = Powerup_info[POW_CLOAK].vclip_num, i;
+		if (v >= 0 && v < VCLIP_MAXNUM)
+			for (i = 0; i < Vclip[v].num_frames; i++)
+			{
+				bitmap_index bi = Vclip[v].frames[i];
+				PIGGY_PAGE_IN(bi);
+				r += f2fl(GameBitmaps[bi.index].avg_color_rgb[0]);
+				g += f2fl(GameBitmaps[bi.index].avg_color_rgb[1]);
+				b += f2fl(GameBitmaps[bi.index].avg_color_rgb[2]);
+			}
+		mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+		if (mx > 0.0f)
+		{
+			col[0] = r / mx; col[1] = g / mx; col[2] = b / mx;
+		}
+		else
+		{
+			col[0] = 1.0f; col[1] = 0.45f; col[2] = 0.9f;
+		}
+		have = 1;
+	}
+	out[0] = col[0]; out[1] = col[1]; out[2] = col[2];
+}
+
+// the model's parts, with the shader (cockpit3d_draw)
+static void c3d_draw_parts(void)
+{
+	int i;
+	for (i = 0; i < c3d_num_parts; i++) {
+		const c3d_part *part = &c3d_parts[i];
+		GLuint tb = (part->tex >= 0) ? c3d_gltex[part->tex] : 0;
+		GLuint tn = (part->tex_normal >= 0) ? c3d_gltex[part->tex_normal] : 0;
+		GLuint tm = (part->tex_mr >= 0) ? c3d_gltex[part->tex_mr] : 0;
+
+		glUniform1i(c3d_u_screen, part->is_screen ? 1 : 0);
+		glUniform1i(c3d_u_has_base, tb != 0);
+		glUniform1i(c3d_u_has_norm, tn != 0);
+		glUniform1i(c3d_u_has_mr, tm != 0);
+		glUniform4f(c3d_u_color, part->color[0], part->color[1], part->color[2], part->color[3]);
+		glUniform1f(c3d_u_metal, part->metallic);
+		glUniform1f(c3d_u_rough, part->roughness);
+		c3d_bind_tex(GL_TEXTURE0, tb);
+		c3d_bind_tex(GL_TEXTURE1, tn);
+		c3d_bind_tex(GL_TEXTURE2, tm);
+		glDrawArrays(GL_TRIANGLES, part->first, part->count);
+	}
+}
+
 void cockpit3d_draw(void)
 {
 	c3d_mat4 view, ship, local, final_m;
@@ -979,6 +1281,8 @@ void cockpit3d_draw(void)
 	float lr, lg, lb;
 	const char *base;
 	int i, r, c, use_shader;
+	GLuint env_tex = 0;
+	float cloak;
 
 	if (!Viewer || Viewer->type != OBJ_PLAYER)
 		return;
@@ -1058,12 +1362,23 @@ void cockpit3d_draw(void)
 		glp[14] = 2.0f * zfar * znear / (znear - zfar);
 	}
 
+	use_shader = c3d_prog && c3d_vbo && glActiveTexture;
+	cloak = use_shader ? c3d_cloak_amount() : 0.0f;
+	// With the shader the moving lights come in from where they are (below), so the room light
+	// leaves them out; the fixed-function fallback keeps the old all-round mix.
+	Object_light_skip_dynamic = use_shader;
 	light = compute_object_light(Viewer, NULL);
+	Object_light_skip_dynamic = 0;
 	lr = c3d_clampf(f2fl(light.r), c3d_cfg.min_light, 1.0f);
 	lg = c3d_clampf(f2fl(light.g), c3d_cfg.min_light, 1.0f);
 	lb = c3d_clampf(f2fl(light.b), c3d_cfg.min_light, 1.0f);
 
-	use_shader = c3d_prog && c3d_vbo && glActiveTexture;
+
+	// the view so far, for reflections (taken before the cockpit draws over it).
+	// Not in VR: the copy costs a full-screen pass, and the cockpit falls back to its
+	// plain stand-in reflections (the moving lights still light it).
+	if (use_shader && !VR_eye_pass)
+		env_tex = ogl_fx_cockpit_env(0);
 
 	// Save everything we touch so the rest of the renderer's cached state
 	// (GL_TEXTURE_2D_enabled, bound textures, shader) stays valid.
@@ -1138,29 +1453,46 @@ void cockpit3d_draw(void)
 		glUniform3f(c3d_u_keydir, keydir[0], keydir[1], keydir[2]);
 		glUniform1f(c3d_u_hud_gain, c3d_cfg.hud_brightness);
 		c3d_bind_tex(GL_TEXTURE3, c3d_hud_tex);
-
-		for (i = 0; i < c3d_num_parts; i++) {
-			const c3d_part *part = &c3d_parts[i];
-			GLuint tb = (part->tex >= 0) ? c3d_gltex[part->tex] : 0;
-			GLuint tn = (part->tex_normal >= 0) ? c3d_gltex[part->tex_normal] : 0;
-			GLuint tm = (part->tex_mr >= 0) ? c3d_gltex[part->tex_mr] : 0;
-
-			glUniform1i(c3d_u_screen, part->is_screen ? 1 : 0);
-			glUniform1i(c3d_u_has_base, tb != 0);
-			glUniform1i(c3d_u_has_norm, tn != 0);
-			glUniform1i(c3d_u_has_mr, tm != 0);
-			glUniform4f(c3d_u_color, part->color[0], part->color[1], part->color[2], part->color[3]);
-			glUniform1f(c3d_u_metal, part->metallic);
-			glUniform1f(c3d_u_rough, part->roughness);
-			c3d_bind_tex(GL_TEXTURE0, tb);
-			c3d_bind_tex(GL_TEXTURE1, tn);
-			c3d_bind_tex(GL_TEXTURE2, tm);
-			glDrawArrays(GL_TRIANGLES, part->first, part->count);
+		c3d_set_lights(&view);
+		glUniform1i(c3d_u_env, 4);
+		glUniform1i(c3d_u_has_env, env_tex != 0);
+		c3d_bind_tex(GL_TEXTURE4, env_tex);
+		glUniform1f(c3d_u_cloak, cloak);
+		{
+			float cc[3];
+			c3d_cloak_color(cc);
+			glUniform3f(c3d_u_cloak_col, cc[0], cc[1], cc[2]);
 		}
+		{
+			// your invulnerability bubble's light (Enhanced Lighting Effects)
+			float bg[3] = { 0, 0, 0 };
+			if (enhanced_lighting_effects_on())
+				shieldfx_self_invul_glow(bg);
+			glUniform3f(c3d_u_bubble, bg[0] * 0.35f, bg[1] * 0.35f, bg[2] * 0.35f);
+		}
+		glUniform1f(c3d_u_time, f2fl((fix)(GameTime64 & 0x3fffffff)));
+
+		if (cloak > 0.0f) {
+			// See-through: first only the depth, so each pixel keeps just the nearest
+			// surface; then that surface blended over the view. Faded as one shell, with
+			// no inner faces or parts behind parts showing through.
+			glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+			c3d_draw_parts();
+			glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+			glDepthMask(GL_FALSE);
+			glDepthFunc(GL_LEQUAL);
+			glEnable(GL_BLEND);
+			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			c3d_draw_parts();
+			glDisable(GL_BLEND);
+			glDepthMask(GL_TRUE);
+		} else
+			c3d_draw_parts();
 
 		glUseProgram(0);
 		glDisableVertexAttribArray(C3D_ATTR_TAN);
 		glDisableVertexAttribArray(C3D_ATTR_BIT);
+		c3d_bind_tex(GL_TEXTURE4, 0);
 		c3d_bind_tex(GL_TEXTURE3, 0);
 		c3d_bind_tex(GL_TEXTURE2, 0);
 		c3d_bind_tex(GL_TEXTURE1, 0);
@@ -1219,6 +1551,7 @@ void cockpit3d_draw(void)
 int cockpit3d_available(void) { return 0; }
 void cockpit3d_reload_config(void) { }
 void cockpit3d_draw(void) { }
+int cockpit3d_render_cloaked_view(void) { return 0; }
 void cockpit3d_free_gl(void) { }
 int cockpit3d_view_height(int screen_height) { return screen_height; }
 fix cockpit3d_world_zoom(void) { return F1_0; }

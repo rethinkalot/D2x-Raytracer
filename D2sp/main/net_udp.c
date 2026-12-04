@@ -2929,6 +2929,8 @@ void net_udp_send_game_info(struct _sockaddr sender_addr, ubyte info_upid, ubyte
             PUT_INTEL_INT(buf + len, netgame_token); len += 4; 
         }
         buf[len] = Netgame.AllowShieldEffects; len++; // last, so builds without it just ignore it
+        buf[len] = Netgame.AllowEnhancedTurning; len++; // after it, the same way
+        buf[len] = Netgame.EnhancedTurningMax; len++;
 
         Assert(len <= sizeof(buf));
 
@@ -3203,6 +3205,13 @@ int net_udp_process_game_info(ubyte *data, int data_len, struct _sockaddr game_a
         Netgame.AllowShieldEffects = 1;
         if (len < data_len) {
             Netgame.AllowShieldEffects = data[len]; len++;
+        }
+        // Enhanced Turning: a host without these allows it fully (as before)
+        Netgame.AllowEnhancedTurning = 1;
+        Netgame.EnhancedTurningMax = 16;
+        if (len + 2 <= data_len) {
+            Netgame.AllowEnhancedTurning = data[len]; len++;
+            Netgame.EnhancedTurningMax = data[len]; len++;
         }
         if (len > data_len) {
             char err_mess[200];

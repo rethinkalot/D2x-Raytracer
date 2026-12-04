@@ -10,6 +10,7 @@
 #include "xmodelnames.h"
 extern "C" {
 #include "internal.h"
+#include "ogl_fx.h"
 #include "../3d/globvars.h"
 #undef FILENAME_LEN
 #include "config.h"
@@ -46,7 +47,10 @@ int xmodel_load_gl(void *model) {
 	#ifdef WIN32
 	static int glew_loaded;
 	if (!glew_loaded) {
+		glewExperimental = GL_TRUE; // core profile: load everything the driver has
 		glewInit();
+		while (glGetError() != GL_NO_ERROR)
+			;
 		glew_loaded = 1;
 	}
 	#endif
@@ -70,6 +74,7 @@ int xmodel_load_gl(void *model) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glGenerateMipmap(GL_TEXTURE_2D);
+		ogl_fx_texture_aniso();
 	}
 
 	glGenBuffers(1, &rm.vbo);
@@ -203,6 +208,14 @@ void xmodel_show(void *model, int mpcolor, g3s_lrgb *light) {
 	glEnableClientState(GL_VERTEX_ARRAY);
 	glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 	int team = mpcolor == -1 ? 0 : mpcolor >= 7 ? 1 : mpcolor + 2;
+	// robots: per-pixel dynamic light; lasers: glow (ogl_fx)
+	GLuint fx_prog = tmap_drawer_ptr == draw_tmap ? ogl_fx_lit_program() : 0;
+	GLint fx_prev_prog = 0;
+	if (fx_prog) {
+		glGetIntegerv(GL_CURRENT_PROGRAM, &fx_prev_prog);
+		glUseProgram(fx_prog);
+		ogl_fx_face_attrib(ogl_fx_face_lit);
+	}
 	for (int i = 0; i < num_bitmaps; i++) {
 		if (!rm.bmvertcount[i])
 			continue;
@@ -213,6 +226,10 @@ void xmodel_show(void *model, int mpcolor, g3s_lrgb *light) {
 		} else
 			glBindTexture(GL_TEXTURE_2D, rm.bmtex[i]);
 		glDrawArrays(GL_TRIANGLES, rm.bmvertofs[i], rm.bmvertcount[i]);
+	}
+	if (fx_prog) {
+		ogl_fx_face_attrib(-1);
+		glUseProgram((GLuint)fx_prev_prog);
 	}
 	glDisableClientState(GL_TEXTURE_COORD_ARRAY);
 	glDisableClientState(GL_VERTEX_ARRAY);

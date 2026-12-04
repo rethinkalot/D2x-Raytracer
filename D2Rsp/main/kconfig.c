@@ -1388,6 +1388,14 @@ static void liw_end(ubyte *a_key, ubyte *a_btn, ubyte *b_key, ubyte *b_btn)
 	*a_key = liw_saved[0]; *a_btn = liw_saved[1]; *b_key = liw_saved[2]; *b_btn = liw_saved[3];
 }
 
+// Uncapped Turning in a netgame only while the host allows Enhanced Turning up to 16 (uncapped)
+static int kc_uncapped_turning(void)
+{
+	if (!PlayerCfg.UncappedTurning)
+		return 0;
+	return !(Game_mode & GM_MULTI) || (Netgame.AllowEnhancedTurning && Netgame.EnhancedTurningMax >= 16);
+}
+
 void kconfig_read_controls(d_event *event, int automap_flag)
 {
 	// Don't read from the controls if we are locked into observing a specific player.
@@ -1900,17 +1908,22 @@ void kconfig_read_controls(d_event *event, int automap_flag)
     Controls.forward_thrust_time_overrun = 0;
 
 	// Advanced analog turn limits: 0..15 = 100%..400%; 16 = uncapped.
-	const int mouse_heading_limit = PlayerCfg.MouseTurnLimit[0] < 0 ? 0 : PlayerCfg.MouseTurnLimit[0] > 16 ? 16 : PlayerCfg.MouseTurnLimit[0];
-	const int mouse_pitch_limit = PlayerCfg.MouseTurnLimit[1] < 0 ? 0 : PlayerCfg.MouseTurnLimit[1] > 16 ? 16 : PlayerCfg.MouseTurnLimit[1];
-	const int joy_heading_limit = PlayerCfg.JoystickTurnLimit[0] < 0 ? 0 : PlayerCfg.JoystickTurnLimit[0] > 16 ? 16 : PlayerCfg.JoystickTurnLimit[0];
-	const int joy_pitch_limit = PlayerCfg.JoystickTurnLimit[1] < 0 ? 0 : PlayerCfg.JoystickTurnLimit[1] > 16 ? 16 : PlayerCfg.JoystickTurnLimit[1];
+	// in a netgame the host decides: Enhanced Turning off = classic caps, on = at most its limit
+#define HOST_TURN_CAP(v) ((v) > host_turn_max ? host_turn_max : (v))
+	const int host_turn_max = !(Game_mode & GM_MULTI) ? 16 : !Netgame.AllowEnhancedTurning ? 0 :
+		Netgame.EnhancedTurningMax > 16 ? 16 : Netgame.EnhancedTurningMax;
+	const int uncapped_turning = kc_uncapped_turning();
+	const int mouse_heading_limit = HOST_TURN_CAP(PlayerCfg.MouseTurnLimit[0] < 0 ? 0 : PlayerCfg.MouseTurnLimit[0] > 16 ? 16 : PlayerCfg.MouseTurnLimit[0]);
+	const int mouse_pitch_limit = HOST_TURN_CAP(PlayerCfg.MouseTurnLimit[1] < 0 ? 0 : PlayerCfg.MouseTurnLimit[1] > 16 ? 16 : PlayerCfg.MouseTurnLimit[1]);
+	const int joy_heading_limit = HOST_TURN_CAP(PlayerCfg.JoystickTurnLimit[0] < 0 ? 0 : PlayerCfg.JoystickTurnLimit[0] > 16 ? 16 : PlayerCfg.JoystickTurnLimit[0]);
+	const int joy_pitch_limit = HOST_TURN_CAP(PlayerCfg.JoystickTurnLimit[1] < 0 ? 0 : PlayerCfg.JoystickTurnLimit[1] > 16 ? 16 : PlayerCfg.JoystickTurnLimit[1]);
 	int pitch_setting = 0, heading_setting = 0;
 	if (PlayerCfg.MouseControlStyle == MOUSE_CONTROL_ENHANCED && !Controls.slide_on_state && Controls.mouse_axis[kc_mouse[13].value]) pitch_setting = mouse_pitch_limit;
 	if (!Controls.slide_on_state && Controls.joy_axis[kc_joystick[13].value] && joy_pitch_limit > pitch_setting) pitch_setting = joy_pitch_limit;
 	if (PlayerCfg.MouseControlStyle == MOUSE_CONTROL_ENHANCED && !Controls.slide_on_state && !Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value]) heading_setting = mouse_heading_limit;
 	if (!Controls.slide_on_state && !Controls.bank_on_state && Controls.joy_axis[kc_joystick[15].value] && joy_heading_limit > heading_setting) heading_setting = joy_heading_limit;
-	const int pitch_uncapped = PlayerCfg.UncappedTurning || pitch_setting == 16;
-	const int heading_uncapped = PlayerCfg.UncappedTurning || heading_setting == 16;
+	const int pitch_uncapped = uncapped_turning || pitch_setting == 16;
+	const int heading_uncapped = uncapped_turning || heading_setting == 16;
 	const fix pitch_limit = pitch_uncapped ? 0 : fixmuldiv(FrameTime / 2, 10 + pitch_setting * 2, 10);
 	const fix heading_limit = heading_uncapped ? 0 : fixmuldiv(FrameTime, 10 + heading_setting * 2, 10);
 
@@ -1968,7 +1981,7 @@ void kconfig_read_controls(d_event *event, int automap_flag)
         }
         Controls.sideways_thrust_time = speed_factor * FrameTime;
     }
-    if (Controls.bank_time > FrameTime && !PlayerCfg.UncappedTurning) {
+    if (Controls.bank_time > FrameTime && !kc_uncapped_turning()) {
         if (overruns & 16 || (Controls.mouse_axis[kc_mouse[21].value] || (Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value]))) {
             Controls.bank_time_overrun += (Controls.bank_time - FrameTime);
             if (Controls.bank_time_overrun > F1_0 * PlayerCfg.MouseOverrun[4] / 16) {
@@ -2004,7 +2017,7 @@ void kconfig_read_controls(d_event *event, int automap_flag)
         }
         Controls.sideways_thrust_time = -speed_factor * FrameTime;
     }
-    if (Controls.bank_time < -FrameTime && !PlayerCfg.UncappedTurning ) {
+    if (Controls.bank_time < -FrameTime && !kc_uncapped_turning()) {
         if (overruns & 16 || (Controls.mouse_axis[kc_mouse[21].value] || (Controls.bank_on_state && Controls.mouse_axis[kc_mouse[15].value]))) {
             Controls.bank_time_overrun += (Controls.bank_time + FrameTime);
             if (Controls.bank_time_overrun < F1_0 * -PlayerCfg.MouseOverrun[4] / 16) {

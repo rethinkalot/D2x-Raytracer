@@ -60,6 +60,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #endif
 #ifdef OGL
 #include "ogl_init.h"
+#include "ogl_fx.h"
 #endif
 #include "args.h"
 
@@ -233,6 +234,11 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 	g3s_lrgb		dyn_light[8];
 	int			i;
 	const g3s_point		*pointlist[8];
+#ifdef OGL
+	int fx_ppl = ogl_fx_ppl_active(); // dynamic light added per pixel instead (ogl_fx)
+#else
+	int fx_ppl = 0;
+#endif
 
 	Assert(nv <= 8);
 
@@ -301,7 +307,8 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 		if (Control_center_destroyed || Seismic_tremor_magnitude)	//make lights flash
 			uvl_copy[i].l = fixmul(flash_scale,uvl_copy[i].l);
 		//add in dynamic light (from explosions, etc.)
-		uvl_copy[i].l += (Dynamic_light[vp[i]].r+Dynamic_light[vp[i]].g+Dynamic_light[vp[i]].b)/3;
+		if (!fx_ppl)
+			uvl_copy[i].l += (Dynamic_light[vp[i]].r+Dynamic_light[vp[i]].g+Dynamic_light[vp[i]].b)/3;
 		//saturate at max value
 		if (uvl_copy[i].l > MAX_LIGHT)
 			uvl_copy[i].l = MAX_LIGHT;
@@ -323,9 +330,12 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 		}
 
 		// add light color
-		dyn_light[i].r += Dynamic_light[vp[i]].r;
-		dyn_light[i].g += Dynamic_light[vp[i]].g;
-		dyn_light[i].b += Dynamic_light[vp[i]].b;
+		if (!fx_ppl)
+		{
+			dyn_light[i].r += Dynamic_light[vp[i]].r;
+			dyn_light[i].g += Dynamic_light[vp[i]].g;
+			dyn_light[i].b += Dynamic_light[vp[i]].b;
+		}
 		// saturate at max value
 		if (dyn_light[i].r > MAX_LIGHT)
 			dyn_light[i].r = MAX_LIGHT;
@@ -344,6 +354,20 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 	if ( PlayerCfg.AlphaEffects && ( TmapInfo[tmap1].eclip_num == ECLIP_NUM_FUELCEN || TmapInfo[tmap1].eclip_num == ECLIP_NUM_FORCE_FIELD ) ) // set nice transparency/blending for some special effects (if we do more, we should maybe use switch here)
 		gr_settransblend(GR_FADE_OFF, GR_BLEND_ADDITIVE_C);
 
+#ifdef OGL
+	if (fx_ppl)
+	{
+		// lit per pixel; light-casting textures (lamps) glow in HDR
+		fix glow = TmapInfo[tmap1].lighting;
+		if (tmap2 && TmapInfo[tmap2&0x3FFF].lighting > glow)
+			glow = TmapInfo[tmap2&0x3FFF].lighting;
+		ogl_fx_face_lit = 1;
+		ogl_fx_face_emissive = glow > 0 ? (f2fl(glow) * 2 > 1 ? 1 : f2fl(glow) * 2) : 0;
+		if ((TmapInfo[tmap1].flags & TMI_VOLATILE) || (tmap2 && (TmapInfo[tmap2&0x3FFF].flags & TMI_VOLATILE)))
+			ogl_fx_face_emissive *= GameArg.GfxLavaGlow / 100.0f; // lava: a softer glow (-lavaglow)
+	}
+#endif
+
 #ifdef EDITOR
 	if ((Render_only_bottom) && (sidenum == WBOTTOM))
 		g3_draw_tmap(nv,pointlist,uvl_copy,dyn_light,&GameBitmaps[Textures[Bottom_bitmap_num].index]);
@@ -357,6 +381,10 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 #endif
 			g3_draw_tmap(nv,pointlist,uvl_copy,dyn_light,bm);
 
+#ifdef OGL
+	ogl_fx_face_lit = 0;
+	ogl_fx_face_emissive = 0;
+#endif
 	gr_settransblend(GR_FADE_OFF, GR_BLEND_NORMAL); // revert any transparency/blending setting back to normal
 
 #ifndef NDEBUG
@@ -1728,6 +1756,10 @@ void render_frame(fix eye_offset, int window_num)
 		gr_clear_canvas(Clear_window_color);
 	#endif
 
+#ifdef OGL
+	ogl_fx_vr_eye = window_num == 0 ? VR_eye_pass : 0; // VR eyes: lighter HDR targets
+	ogl_fx_scene_begin(); // HDR target and per-pixel lights for this view (ogl_fx)
+#endif
 	render_mine(start_seg_num, eye_offset, window_num);
 
 #ifdef OGL
@@ -1748,6 +1780,9 @@ void render_frame(fix eye_offset, int window_num)
 	if (PlayerCfg.CurrentCockpitMode == CM_MODEL_3D && window_num == 0 && !Player_is_dead && !eye_offset && !VR_guided_view)
 		cockpit3d_draw();
 
+#ifdef OGL
+	ogl_fx_scene_end(); // tone curve + bloom onto the screen
+#endif
 	g3_end_frame();
 
    //RenderingType=0;

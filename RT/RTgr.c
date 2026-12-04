@@ -338,6 +338,7 @@ int gr_set_mode(u_int32_t mode)
 
 	//Set the video or resize it. The renderer handles the resize event.
 	SDL_SetVideoMode(window_w, window_h, 32, sdl_video_flags);
+	{ extern void rt_set_window_icon(void); rt_set_window_icon(); } // the Descent icon (rt_d1s/d2s_stubs.c)
 	RT_RasterSetViewport(0.0f, 0.0f, w, h);
 	gamefont_choose_game_font(w, h);
 
