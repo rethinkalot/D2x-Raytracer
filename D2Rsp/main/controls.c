@@ -42,6 +42,9 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #endif
 #include "vclip.h"
 #include "fireball.h"
+#ifdef RT_DX12
+#include "RTgr.h"
+#endif
 
 //look at keyboard, mouse, joystick, CyberMan, whatever, and set 
 //physics vars rotvel, velocity
@@ -115,14 +118,21 @@ void read_flying_controls( object * obj )
 	}
 #endif
 	
+	// The raytracer's free camera (Shift+Alt+F) flies with the player ship's thrust, as in D1.
+	// Without this it returned here with unscaled rotation and no thrust, so it barely moved.
+	int rt_free_cam = 0;
+#ifdef RT_DX12
+	rt_free_cam = g_rt_free_cam_info.g_free_cam_enabled && obj == &Objects[g_rt_free_cam_info.g_free_cam_obj];
+#endif
+
 	//references to player_ship require that this obj be the player
-	if ((obj->type != OBJ_PLAYER && !object_is_observer(obj)) || (obj->id != Player_num))
+	if (!rt_free_cam && ((obj->type != OBJ_PLAYER && !object_is_observer(obj)) || (obj->id != Player_num)))
 		return;
 
 
 	forward_thrust_time = Controls.forward_thrust_time;
 
-	if (Players[Player_num].flags & PLAYER_FLAGS_AFTERBURNER)
+	if (!rt_free_cam && (Players[Player_num].flags & PLAYER_FLAGS_AFTERBURNER))
 	{
 		if (Controls.afterburner_state) {			//player has key down
 			//if (forward_thrust_time >= 0) { 		//..and isn't moving backward

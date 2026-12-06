@@ -1964,6 +1964,31 @@ void render_frame(fix eye_offset, int window_num)
 			}
 
 			// Render mesh
+			{
+			// 3D cockpit effects (RETHINK 2026-12-06, like D1 OpenGL's cockpit): lit by the scene, never below a
+			// minimum, the invulnerability bubble's navy light (pulsing in its last 3 s) and the cloak: 50 % see-through
+			// with a shimmer, faded in and out. The shader side is in primary_ray.hlsli.
+			RT_RendererIO *cio = RT_GetRendererIO();
+			static float cockpit_cloak = 0.0f;
+			const int pflags = Players[Player_num].flags;
+			const float now = (float)((double)GameTime64 / 65536.0);
+			float invul = 0.0f, cloak_target = (pflags & PLAYER_FLAGS_CLOAKED) ? 1.0f : 0.0f;
+			float step = f2fl(FrameTime) * 4.0f;
+			if (pflags & PLAYER_FLAGS_INVULNERABLE)
+			{
+				fix64 left = Players[Player_num].invulnerable_time + INVULNERABLE_TIME_MAX - GameTime64;
+				invul = 1.5f;
+				if (left < F1_0 * 3)
+					invul *= 0.5f + 0.5f * sinf(now * 12.0f);
+			}
+			cockpit_cloak += (cloak_target - cockpit_cloak) * (step > 1.0f ? 1.0f : step);
+			cio->cockpit_floor = 0.35f;
+			cio->cockpit_glow = RT_Vec3Make(0.05f * invul, 0.12f * invul, 1.0f * invul);
+			cio->cockpit_cloak = cockpit_cloak;
+			cio->cockpit_cloak_color = RT_Vec3Make(0.35f, 0.55f, 1.0f);
+			cio->cockpit_time = now;
+			{ uint32_t alpha = (uint32_t)(255.0f * (1.0f - 0.25f * cockpit_cloak) + 0.5f); /* 0.75 at full cloak = half the cockpit shown (IsHitTransparent's dither is 0.5..1) */ g_rt_cockpit_light_color = 0x00FFFFFFu | (alpha << 24); }
+			}
 			RT_DrawGLTFMasked(g_rt_cockpit_settings.cockpit_gltf, mat, prev_matrix, RT_RENDER_MASK_COCKPIT);
 			prev_matrix = mat;
 		}

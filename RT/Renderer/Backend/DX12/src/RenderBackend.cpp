@@ -31,7 +31,7 @@
 using namespace DirectX;
 
 #define RT_RENDER_SETTINGS_CONFIG_FILE "render_settings.vars"
-#define RT_FIRST_RUN_PROFILE "assets/render_presets/RTXRETHINK.vars" // keep in sync with RenderProfile default in config.c
+#define RT_FIRST_RUN_PROFILE "assets/render_presets/RTX-X.vars" // keep in sync with RenderProfile default in config.c
 #define RT_DEFAULT_RENDER_SETTINGS_CONFIG_FILE "assets/render_presets/default.vars"
 
 // ------------------------------------------------------------------
@@ -1890,6 +1890,18 @@ namespace
 			DX_CALL(g_d3d.device->CreateGraphicsPipelineState(&graphics_state_desc, IID_PPV_ARGS(&g_d3d_raster.tri_state)));
 			g_d3d_raster.tri_state->SetName(L"Raster triangle state (Non-SRGB render target)");
 
+			// depth-tested variant for the briefing robot: reverse-Z (nearer = larger), no culling (as D1)
+			{
+				D3D12_GRAPHICS_PIPELINE_STATE_DESC depth_desc = graphics_state_desc;
+				depth_desc.DepthStencilState.DepthEnable = TRUE;
+				depth_desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER;
+				depth_desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+				depth_desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+				depth_desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+				DX_CALL(g_d3d.device->CreateGraphicsPipelineState(&depth_desc, IID_PPV_ARGS(&g_d3d_raster.tri_state_depth)));
+				g_d3d_raster.tri_state_depth->SetName(L"Raster triangle state (depth-tested)");
+			}
+
 			SafeRelease(vertex_shader_blob);
 			SafeRelease(pixel_shader_blob);
 
@@ -3197,6 +3209,13 @@ void RenderBackend::Flush()
 	g_d3d.cbv_srv_uav_mips.Reset();
 }
 
+void RenderBackend::FlushReleases()
+{
+	// the GPU is idle after Flush, so nothing in flight can still use what was released: free it all now
+	Flush();
+	ProcessDeferredReleases(0, true);
+}
+
 static void DisplayPixelDebug(RT_Vec2i pixel_location)
 {
 	(void)pixel_location;
@@ -3741,6 +3760,11 @@ void RenderBackend::EndScene()
 			scene_cb->ray_segment = g_d3d.scene.render_segment;
 			scene_cb->external = g_d3d.scene.external;
 			scene_cb->screen_color_overlay = g_d3d.io.screen_overlay_color;
+			scene_cb->cockpit_floor = g_d3d.io.cockpit_floor;
+			scene_cb->cockpit_glow_r = g_d3d.io.cockpit_glow.x; scene_cb->cockpit_glow_g = g_d3d.io.cockpit_glow.y; scene_cb->cockpit_glow_b = g_d3d.io.cockpit_glow.z;
+			scene_cb->cockpit_cloak = g_d3d.io.cockpit_cloak;
+			scene_cb->cockpit_cloak_r = g_d3d.io.cockpit_cloak_color.x; scene_cb->cockpit_cloak_g = g_d3d.io.cockpit_cloak_color.y; scene_cb->cockpit_cloak_b = g_d3d.io.cockpit_cloak_color.z;
+			scene_cb->cockpit_time = g_d3d.io.cockpit_time;
 
 			D3D12_CPU_DESCRIPTOR_HANDLE cbv = frame->descriptors.GetCPUDescriptor(D3D12GlobalDescriptors_CBV_GlobalConstantBuffer);
 
@@ -5647,6 +5671,10 @@ bool RenderBackend::GetRetraceRays()
 	return tweak_vars.retrace_rays;
 }
 
+void RenderBackend::RasterSetDepthTest(bool enable)
+{
+	g_d3d_raster.tri_depth = enable;
+}
 void RenderBackend::RasterSetViewport(float x, float y, float width, float height)
 {
 	g_d3d_raster.viewport = { x, y, width, height, 0.1f, 5000.0f };
@@ -5729,6 +5757,11 @@ void RenderBackend::RasterTriangles(RT_RasterTrianglesParams* params, uint32_t n
 		}
 
 		uint32_t texture_heap_index = texture_resource->descriptors.heap_offset;
+		// optional glow texture: its heap index + 1 in the upper 16 bits (heap size is 65536)
+		if (RT_RESOURCE_HANDLE_VALID(params[i].emissive_handle))
+			if (TextureResource* emissive_resource = g_texture_slotmap.Find(params[i].emissive_handle))
+				if (emissive_resource->descriptors.heap_offset + 1 < 0x10000)
+					texture_heap_index |= (emissive_resource->descriptors.heap_offset + 1) << 16;
 
 		size_t vertex_idx = (g_d3d_raster.tri_at + g_d3d_raster.tri_count) * 3;
 		RT_ASSERT(vertex_idx < (BACK_BUFFER_COUNT* MAX_RASTER_TRIANGLES * 3));
@@ -5813,6 +5846,32 @@ void RenderBackend::RasterRender()
 	{
 		command_list->SetGraphicsRootSignature(g_d3d_raster.tri_root_sig);
 		command_list->SetPipelineState(g_d3d_raster.tri_state);
+		if (g_d3d_raster.tri_depth)
+		{
+			// briefing robot: its own depth buffer, sized like the target it draws into
+			D3D12_RESOURCE_DESC rd = g_d3d_raster.render_target->GetDesc();
+			if (!g_d3d_raster.ui_depth_target || g_d3d_raster.ui_depth_w != rd.Width || g_d3d_raster.ui_depth_h != rd.Height)
+			{
+				D3D12_CLEAR_VALUE clear_value = {};
+				clear_value.Format = DXGI_FORMAT_D32_FLOAT;
+				clear_value.DepthStencil.Depth = 0.0f;
+				if (!g_d3d_raster.ui_depth_dsv.ptr)
+					g_d3d_raster.ui_depth_dsv = g_d3d.dsv.Allocate(1).GetCPUDescriptor(0);
+				// (a replaced buffer is left alive: this only happens when the window size changes)
+				g_d3d_raster.ui_depth_target = RT_CreateTexture(L"UI depth (briefing robot)", DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+					(uint32_t)rd.Width, rd.Height, D3D12_RESOURCE_STATE_DEPTH_WRITE, 1, &clear_value);
+				CreateTextureDSV(g_d3d_raster.ui_depth_target, g_d3d_raster.ui_depth_dsv, DXGI_FORMAT_D32_FLOAT);
+				g_d3d_raster.ui_depth_w = rd.Width;
+				g_d3d_raster.ui_depth_h = rd.Height;
+			}
+			D3D12_VIEWPORT depth_viewport = g_d3d_raster.viewport;
+			depth_viewport.MinDepth = 0.0f;
+			depth_viewport.MaxDepth = 1.0f;
+			command_list->RSSetViewports(1, &depth_viewport);
+			command_list->OMSetRenderTargets(1, &g_d3d_raster.rtv_handle, FALSE, &g_d3d_raster.ui_depth_dsv);
+			command_list->ClearDepthStencilView(g_d3d_raster.ui_depth_dsv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
+			command_list->SetPipelineState(g_d3d_raster.tri_state_depth);
+		}
 
 		command_list->IASetPrimitiveTopology(D3D10_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
@@ -5831,7 +5890,14 @@ void RenderBackend::RasterRender()
 		command_list->SetGraphicsRootDescriptorTable(0, g_d3d.cbv_srv_uav.GetGPUBase());
 
 		// Draw
-		DrawUI((UINT)(g_d3d_raster.tri_count * 3));
+		if (g_d3d_raster.tri_depth)
+		{
+			command_list->DrawInstanced((UINT)(g_d3d_raster.tri_count * 3), 1, 0, 0);
+			command_list->OMSetRenderTargets(1, &g_d3d_raster.rtv_handle, FALSE, nullptr);
+			command_list->RSSetViewports(1, &g_d3d_raster.viewport);
+		}
+		else
+			DrawUI((UINT)(g_d3d_raster.tri_count * 3));
 
 		g_d3d_raster.tri_at += g_d3d_raster.tri_count;
 		g_d3d_raster.tri_count = 0;

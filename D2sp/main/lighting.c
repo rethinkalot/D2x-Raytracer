@@ -49,6 +49,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "wall.h"
 #ifdef OGL
 #include "ogl_fx.h"
+extern int ogl_fx_vr_eye;                     // arch/ogl/ogl_fx.c: 1/2 = drawing a VR eye
 #include "args.h"
 #include "physfsx.h"
 #include "strutil.h"
@@ -736,6 +737,10 @@ float object_glow_fx(object *obj, float base)
 	ogl_fx_face_shot[0] = 1.0f;
 	ogl_fx_face_shot[1] = wfx ? wfx->core : 1.0f;
 	ogl_fx_face_shot[2] = wfx ? wfx->white : 0.35f;
+	// VR eyes: energy weapons' shots glow (and so bloom) more, -vrglow (missiles and other
+	// matter weapons as on the desktop)
+	if (ogl_fx_vr_eye && obj->type == OBJ_WEAPON && !Weapon_info[obj->id].matter)
+		return base * (wfx ? wfx->glow : 1.0f) * GameArg.GfxVRGlow / 100.0f;
 	return base * (wfx ? wfx->glow : 1.0f);
 }
 

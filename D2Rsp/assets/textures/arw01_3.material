@@ -1,4 +1,7 @@
-emissive_strength = 3.500000
-albedo_texture    = arw01_basecolor.png
-metallic_texture  = arw01_metallic.png
-roughness_texture = arw01_roughness.png
+fsr2_reactive_mask = 0
+blackbody = 0
+is_light = 1
+emissive_color = 0.446608, 0.446563, 0.446563
+no_casting_shadow = 0
+emissive_strength = 5.500000
+metalness = 0.675000

@@ -53,7 +53,6 @@ static int fx_w, fx_h, fx_samples;
 static GLint fx_fmt;               /* the colour targets' format: GL_RGBA16F, or GL_R11F_G11F_B10F for VR eyes */
 static int fx_env_taken;           /* fx_env_tex holds a copy taken this frame (see ogl_fx_cockpit_env) */
 int ogl_fx_vr_eye;
-#define FX_VR_MAX_LIGHTS 24
 /* soft sprites in VR: the depth copied for the last sprite, kept while nothing else has drawn */
 static unsigned fx_face_draws;     /* faces drawn in this view (counted after each draw) */
 static unsigned fx_soft_stamp;     /* fx_face_draws when the copy was taken */
@@ -469,9 +468,9 @@ void ogl_fx_add_light_radius(int type, const float pos[3], const float color[3],
 		}
 	}
 
-	/* VR eyes keep the 24 strongest/nearest (every pixel of two eyes loops over them),
-	   other views up to OGL_FX_MAX_LIGHTS */
-	if (fx_nlights >= (ogl_fx_vr_eye ? FX_VR_MAX_LIGHTS : OGL_FX_MAX_LIGHTS))
+	/* VR eyes keep the strongest/nearest -vrlights (default 40: every pixel of two eyes loops
+	   over them), other views up to OGL_FX_MAX_LIGHTS */
+	if (fx_nlights >= (ogl_fx_vr_eye ? GameArg.GfxVRLights : OGL_FX_MAX_LIGHTS))
 	{
 		/* full: this one replaces the weakest, if it matters more */
 		int j, weakest = 0;

@@ -1,0 +1,5 @@
+emissive_strength = 9.150000
+roughness = 1.000000
+blackbody = 0
+is_light = 0
+no_casting_shadow = 0

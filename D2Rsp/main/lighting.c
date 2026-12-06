@@ -47,6 +47,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "wall.h"
 
 #ifdef RT_DX12
+#include "piggy.h"
 #include "RTgr.h"
 #include "Game/Lights.h"
 RT_DynamicLightInfo g_rt_dynamic_light_info =
@@ -513,6 +514,21 @@ g3s_lrgb compute_light_emission(int objnum)
 			case RT_LASER:
 			{
 				t_idx_s = t_idx_e = Weapon_info[obj->id].bitmap.index;
+#ifdef RT_DX12
+				// Spreadfire's own bitmap averages to a pale white-blue, so its light came out white.
+				// Light it with the colour of the blue blob01 instead (the shot itself still draws its own art). Same as D1.
+				if (obj->id == SPREADFIRE_ID || obj->id == SILENT_SPREADFIRE_ID)
+				{
+					static int blob01_index = -1;
+					if (blob01_index < 0)
+					{
+						char name[] = "blob01";  // writable: piggy_find_bitmap lowercases the name in place
+						blob01_index = piggy_find_bitmap(name).index;
+					}
+					if (blob01_index > 0)
+						t_idx_s = t_idx_e = blob01_index;
+				}
+#endif
 				break;
 			}
 			case RT_POWERUP:
@@ -553,6 +569,20 @@ g3s_lrgb compute_light_emission(int objnum)
 		// obviously this object did not give us any usable color. so let's do our own but with blackjack and hookers!
 		if (obj_color.r <= 0 && obj_color.g <= 0 && obj_color.b <= 0)
 			obj_color.r = obj_color.g = obj_color.b = 255;
+#ifdef RT_DX12
+		// Spreadfire: a deeper blue than blob01's average (less red and green). Same as D1.
+		if (obj->type == OBJ_WEAPON && (obj->id == SPREADFIRE_ID || obj->id == SILENT_SPREADFIRE_ID))
+		{
+			obj_color.r = obj_color.r * 3 / 10;
+			obj_color.g = obj_color.g * 5 / 10;
+		}
+		// Laser level 3: bluer glow, as in D1 (RETHINK 2026-12-06).
+		if (obj->type == OBJ_WEAPON && obj->id == LASER_ID_L3)
+		{
+			obj_color.r = obj_color.r * 4 / 10;
+			obj_color.g = obj_color.g * 7 / 10;
+		}
+#endif
 
 		// scale color to light intensity
 		cscale = ((float)(light_intensity*3)/(obj_color.r+obj_color.g+obj_color.b));

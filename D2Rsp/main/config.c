@@ -22,6 +22,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <io.h>
 
 #include "config.h"
 #include "pstypes.h"
@@ -93,6 +94,23 @@ static void config_read_pair(const char *value, int *a, int *b)
 		*a = *b = 0;
 }
 
+// Raytracer: the shipped pack and render profile are both called RTX-X (RETHINK 2026-12-06). A pack or profile that is
+// no longer installed (XTextures, ZTextures, RTXDmax, RTXRethink, gamer.vars, ...) falls back to RTX-X when that is
+// present, so older descent.cfg / pilot files don't land on Original. Without the RTX-X pack: Original.
+void config_fix_rt_pack_profile(void)
+{
+	char path[160];
+	if (GameCfg.TexturePack[0])
+	{
+		snprintf(path, sizeof(path), "assets/textures/%s", GameCfg.TexturePack);
+		if (_access(path, 0) != 0)
+			snprintf(GameCfg.TexturePack, sizeof(GameCfg.TexturePack), "%s", _access("assets/textures/RTX-X", 0) == 0 ? "RTX-X" : "");
+	}
+	snprintf(path, sizeof(path), "assets/render_presets/%s", GameCfg.RenderProfile);
+	if (!GameCfg.RenderProfile[0] || _access(path, 0) != 0)
+		snprintf(GameCfg.RenderProfile, sizeof(GameCfg.RenderProfile), "%s", "RTX-X.vars");
+}
+
 int ReadConfigFile()
 {
 	PHYSFS_file *infile;
@@ -142,8 +160,8 @@ int ReadConfigFile()
 	GameCfg.Multisample = 0;
 	GameCfg.UseCustomModels = 1;
 	GameCfg.UseCustomTextures = 1;
-	GameCfg.TexturePack[0] = 0;
-	snprintf(GameCfg.RenderProfile, sizeof(GameCfg.RenderProfile), "%s", "RTXRETHINK.vars"); // first-run profile (RenderBackend.cpp)
+	snprintf(GameCfg.TexturePack, sizeof(GameCfg.TexturePack), "%s", "RTX-X"); // Original if not installed (config_fix_rt_pack_profile)
+	snprintf(GameCfg.RenderProfile, sizeof(GameCfg.RenderProfile), "%s", "RTX-X.vars"); // first-run profile (RenderBackend.cpp RT_FIRST_RUN_PROFILE): RTX-X is the default
 	// Off by default: full-strength flashes are what D1/D2 players expect unless
 	// they deliberately ask for calmer effects.
 	GameCfg.ReducedFlash = 0;
@@ -160,6 +178,7 @@ int ReadConfigFile()
 	infile = PHYSFSX_openReadBuffered("descent.cfg");
 
 	if (infile == NULL) {
+		config_fix_rt_pack_profile();
 		if (GameCfg.ResolutionX >= 320 && GameCfg.ResolutionY >= 200)
 			Game_screen_mode = SM(GameCfg.ResolutionX, GameCfg.ResolutionY);
 		return 1;
@@ -322,6 +341,7 @@ int ReadConfigFile()
 	if (GameCfg.ResolutionX >= 320 && GameCfg.ResolutionY >= 200)
 		Game_screen_mode = SM(GameCfg.ResolutionX,GameCfg.ResolutionY);
 
+	config_fix_rt_pack_profile();
 	return 0;
 }
 

@@ -29,11 +29,11 @@
 // Test build number at the end of the version text (main menu bottom, window title, log).
 // Display only: the network version stays DXX_VERSION_*. Same number in all four builds
 // (D1/D2 SLikeNet, D1/D2 raytracer); raise by 0.1 for each test build.
-#define D2R_BUILD "4.0"
-#define DESCENT_VERSION "D2X Raytracer " RT_VERSION " SLikeNet " D2R_BUILD
+#define D2R_BUILD "1.2"
+#define DESCENT_VERSION "D2x-RayTracer SLikeNet " D2R_BUILD
 
-#define VERSION_EXTRA_MAIN_SCREEN " - DMAX 12"
-#define VERSION_EXTRA_MAIN_SCREEN_VR " - DMAX 12 VR"
+#define VERSION_EXTRA_MAIN_SCREEN ""
+#define VERSION_EXTRA_MAIN_SCREEN_VR " VR"
 
 extern const char g_descent_build_datetime[21];
 

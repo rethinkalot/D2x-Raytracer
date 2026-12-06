@@ -829,7 +829,7 @@ void RT_InitAllBitmaps(void)
 #if 0
 			if (!RT_RESOURCE_HANDLE_VALID(material->albedo_texture))
 			{
-                uint32_t *pixels = dx12_load_bitmap_pixel_data(&g_thread_arena, bitmap);
+                uint32_t *pixels = dx12_load_texture_pixel_data(&g_thread_arena, bitmap);
 
                 material->albedo_texture = RT_UploadTexture(&(RT_UploadTextureParams) {
                     .image.width  = bitmap->bm_w,
@@ -907,7 +907,7 @@ void RT_UpdateAllBitmaps(void)
 		PIGGY_PAGE_IN((bitmap_index){bm_index});
 
 
-		uint32_t *pixels = dx12_load_bitmap_pixel_data(&g_thread_arena, bitmap);
+		uint32_t *pixels = dx12_load_texture_pixel_data(&g_thread_arena, bitmap);
 		
 		#if 0
 		RT_UploadTextureData(material->albedo_texture, &(RT_UploadTextureParams) {
@@ -951,8 +951,103 @@ static bool TextureFileIsOutdated(char *name)
 	return false;
 }
 
+// Material editor thumbnails: a small (64px) copy of each material's basecolor, so the editor shows
+// every texture and not only the ones the current level loaded. Pack first, then the Original root, then
+// the original game bitmap. Loaded while the editor shows them (a few ms per frame), freed on pack switch
+// and material reload.
+static RT_ResourceHandle g_rt_thumbs[MAX_BITMAP_FILES];
+static ubyte g_rt_thumb_tried[MAX_BITMAP_FILES];
+static double g_rt_thumb_deadline;
+
+void RT_ClearMaterialThumbnails(void)
+{
+	for (int i = 0; i < MAX_BITMAP_FILES; i++)
+	{
+		if (RT_RESOURCE_HANDLE_VALID(g_rt_thumbs[i]))
+			RT_ReleaseTexture(g_rt_thumbs[i]);
+		g_rt_thumbs[i] = RT_RESOURCE_HANDLE_NULL;
+		g_rt_thumb_tried[i] = 0;
+	}
+}
+
+void RT_MaterialThumbnailsFrame(void)
+{
+	g_rt_thumb_deadline = RT_TexNowMs() + 8.0;
+}
+
+static RT_ResourceHandle RT_UploadThumbnail(uint16_t bm_index, const uint32_t *src, uint32_t sw, uint32_t sh)
+{
+	uint32_t s = 1;
+	while (sw / s > 64 || sh / s > 64)
+		s *= 2;
+	uint32_t w = sw / s ? sw / s : 1, h = sh / s ? sh / s : 1;
+	uint32_t *dst = RT_ArenaAllocArray(&g_thread_arena, w * h, uint32_t);
+	for (uint32_t y = 0; y < h; y++)
+		for (uint32_t x = 0; x < w; x++)
+		{
+			uint32_t sum[4] = { 0 }, n = 0;
+			for (uint32_t yy = y * s; yy < (y + 1) * s && yy < sh; yy++)
+				for (uint32_t xx = x * s; xx < (x + 1) * s && xx < sw; xx++, n++)
+				{
+					uint32_t p = src[yy * sw + xx];
+					for (int c = 0; c < 4; c++)
+						sum[c] += (p >> (8 * c)) & 0xFF;
+				}
+			uint32_t o = 0;
+			for (int c = 0; c < 4; c++)
+				o |= (n ? sum[c] / n : 0) << (8 * c);
+			dst[y * w + x] = o;
+		}
+	return RT_UploadTexture(&(RT_UploadTextureParams) {
+		.image.width  = w,
+		.image.height = h,
+		.image.pixels = dst,
+		.image.format = g_rt_material_texture_slot_formats[RT_MaterialTextureSlot_Albedo],
+		.name = RT_ArenaPrintF(&g_thread_arena, "Material Editor Thumbnail %hu", bm_index),
+	});
+}
+
+RT_ResourceHandle RT_GetMaterialThumbnail(uint16_t bm_index, bool load)
+{
+	RT_Material *material = &g_rt_materials[bm_index];
+	if (RT_RESOURCE_HANDLE_VALID(material->albedo_texture) && !(material->flags & RT_MaterialFlag_GameBitmap))
+		return material->albedo_texture; // the level has it loaded already
+	if (RT_RESOURCE_HANDLE_VALID(g_rt_thumbs[bm_index]) || g_rt_thumb_tried[bm_index] || !load ||
+		RT_TexNowMs() > g_rt_thumb_deadline)
+		return RT_RESOURCE_HANDLE_VALID(g_rt_thumbs[bm_index]) ? g_rt_thumbs[bm_index] : material->albedo_texture;
+
+	g_rt_thumb_tried[bm_index] = 1;
+	RT_ArenaMemoryScope(&g_thread_arena)
+	{
+		const char *p = g_rt_material_paths[bm_index].albedo_texture;
+		RT_Image img = { 0 };
+		if (p[0] && !strstr(p, ".dds"))
+		{
+			char *file = RT_TexturePath(&g_thread_arena, strstr(p, ".png") ? p : RT_ArenaPrintF(&g_thread_arena, "%s.png", p));
+			img = RT_LoadImageFromDisk(&g_thread_arena, file, 4, true);
+		}
+		if (img.pixels && img.width && img.height)
+			g_rt_thumbs[bm_index] = RT_UploadThumbnail(bm_index, (const uint32_t *)img.pixels, img.width, img.height);
+		else
+		{
+			grs_bitmap *bitmap = &GameBitmaps[bm_index];
+			if (bitmap->bm_w && bitmap->bm_h)
+			{
+				PIGGY_PAGE_IN((bitmap_index) { bm_index });
+				if (bitmap->bm_flags & BM_FLAG_RLE)
+					bitmap = rle_expand_texture(bitmap);
+				uint32_t *pixels = dx12_load_texture_pixel_data(&g_thread_arena, bitmap);
+				if (pixels)
+					g_rt_thumbs[bm_index] = RT_UploadThumbnail(bm_index, pixels, bitmap->bm_w, bitmap->bm_h);
+			}
+		}
+	}
+	return RT_RESOURCE_HANDLE_VALID(g_rt_thumbs[bm_index]) ? g_rt_thumbs[bm_index] : material->albedo_texture;
+}
+
 int RT_ReloadMaterials(void)
 {
+	RT_ClearMaterialThumbnails(); // basecolors may have changed on disk
 	// Function loads bitmaps changed during runtime
 
 	int textures_reloaded = 0;
@@ -1101,6 +1196,36 @@ void RT_SyncMaterialStates(void)
 				!(g_rt_materials[bm_index].flags & RT_MaterialFlag_GameBitmap) || RT_RESOURCE_HANDLE_VALID(g_rt_materials[bm_index].emissive_texture)))
 			g_rt_materials[bm_index].texture_load_state = RT_MaterialTextureLoadState_Obsolete;
 
+	// Pack switch (and other reloads): release every obsolete material's textures first and free them on the GPU
+	// right away, before anything new loads. Before, the old pack stayed in video memory until the new one had
+	// loaded (twice the memory, up to the whole card), and switching packs a few times crashed the game.
+	{
+		int released = 0;
+		for (uint16_t bm_index = 1; bm_index < MAX_BITMAP_FILES; bm_index++)
+		{
+			RT_Material *material = &g_rt_materials[bm_index];
+			if (is_gauge[bm_index] || material->texture_load_state != RT_MaterialTextureLoadState_Obsolete)
+				continue;
+			for (size_t i = 0; i < RT_MaterialTextureSlot_COUNT; i++)
+			{
+				if (RT_RESOURCE_HANDLE_VALID(material->textures[i]))
+				{
+					RT_ReleaseTexture(material->textures[i]);
+					released++;
+				}
+				material->textures[i] = RT_RESOURCE_HANDLE_NULL;
+			}
+			material->texture_load_state = RT_MaterialTextureLoadState_Unloaded;
+			material->flags &= ~RT_MaterialFlag_GameBitmap;
+			RT_UpdateMaterial(bm_index, material);
+			upd++;
+			if (GameBitmaps[bm_index].dxtexture && GameBitmaps[bm_index].dxtexture->w != GameBitmaps[bm_index].bm_w)
+				dx12_freebmtexture(&GameBitmaps[bm_index]);
+		}
+		if (released > 0)
+			RT_FlushReleases();
+	}
+
 	for (uint16_t bm_index = 1; bm_index < MAX_BITMAP_FILES; bm_index++)
 	{
 		char bitmap_name[13];
@@ -1177,11 +1302,9 @@ void RT_SyncMaterialStates(void)
 				{
 					
 					RT_LoadMaterialTexturesFromPaths(bm_index, material, paths, ~0u);
-					
-					if (is_obj[bm_index]) {
-						material->metalness = 0.64f;
-						material->roughness = 0.64f;
-					}
+
+					// Robots/reactor/powerups with pack art keep the .material metalness/roughness (RETHINK 2026-12-06):
+					// they scale the pack's metal/roughness maps. The old forced 0.64 overrode the tuned values.
 
 					material->texture_load_state = RT_MaterialTextureLoadState_Loaded;
 
@@ -1232,7 +1355,7 @@ void RT_SyncMaterialStates(void)
 						bitmap = rle_expand_texture(bitmap);
 					}
 
-					uint32_t* pixels = dx12_load_bitmap_pixel_data(&g_thread_arena, bitmap);
+					uint32_t* pixels = dx12_load_texture_pixel_data(&g_thread_arena, bitmap);
 
 					material->albedo_texture = RT_UploadTexture(&(RT_UploadTextureParams) {
 						.image.width = bitmap->bm_w,
@@ -1279,7 +1402,7 @@ void RT_SyncMaterialStates(void)
 					bitmap = rle_expand_texture(bitmap);
 				}
 
-				uint32_t* pixels = dx12_load_bitmap_pixel_data(&g_thread_arena, bitmap);
+				uint32_t* pixels = dx12_load_texture_pixel_data(&g_thread_arena, bitmap);
 
 				material->albedo_texture = RT_UploadTexture(&(RT_UploadTextureParams) {
 					.image.width = bitmap->bm_w,
@@ -1349,6 +1472,7 @@ void RT_SetTexturePack(const char *name)
 	if (!strcmp(name, g_rt_texture_pack))
 		return;
 	snprintf(g_rt_texture_pack, sizeof(g_rt_texture_pack), "%s", name);
+	RT_ClearMaterialThumbnails(); // editor thumbnails show the selected pack
 	con_printf(CON_NORMAL, "Texture pack: %s\n", g_rt_texture_pack[0] ? g_rt_texture_pack : "Original only");
 	RT_FileIndexRebuild();
 

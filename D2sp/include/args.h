@@ -111,6 +111,8 @@ typedef struct Arg
 	int GfxShotLight;
 	int GfxLampGlow;
 	int GfxLaserCore;
+	int GfxVRLights;         // -vrlights: most moving lights per VR eye
+	int GfxVRGlow;           // -vrglow: energy weapons' glow in VR, percent
 	int GfxHeadlight;
 	int GfxLavaGlow;
 	int GfxShotRadius;

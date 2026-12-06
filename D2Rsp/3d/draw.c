@@ -147,6 +147,8 @@ bool g3_check_and_draw_tmap(int nv,const g3s_point **pointlist,g3s_uvl *uvl_list
 		return 255;
 }
 
+g3s_point **g3_flat_points = NULL; // the points of the flat face being drawn (briefing robot depth)
+
 //deal with face that must be clipped
 bool must_clip_flat_face(int nv,g3s_codes cc)
 {
@@ -173,6 +175,7 @@ bool must_clip_flat_face(int nv,g3s_codes cc)
 			Vertex_list[i*2+1] = p->p3_sy;
 		}
 	
+		g3_flat_points = bufptr;
 		(*flat_drawer_ptr)(nv,(int *)Vertex_list);
 	}
 	else 
@@ -233,6 +236,7 @@ bool g3_draw_poly(int nv,const g3s_point **pointlist)
 		Vertex_list[i*2+1] = p->p3_sy;
 	}
 
+	g3_flat_points = bufptr;
 	(*flat_drawer_ptr)(nv,(int *)Vertex_list);
 
 	return 0;	//say it drew

@@ -11,6 +11,7 @@ namespace RenderBackend
 	void Init(const RT_RendererInitParams* params);
 	void Exit();
 	void Flush();
+	void FlushReleases();
 	// Waits until shared per-frame scene data may be rewritten (see RenderBackend.cpp).
 	void WaitForSharedSceneData();
 	// Cockpit camera view 0 or 1: own scene data, targets and history for this
@@ -70,6 +71,7 @@ namespace RenderBackend
 	void RasterLines(RT_RasterLineVertex* vertices, uint32_t num_vertices);
 	void RasterLinesWorld(RT_RasterLineVertex* vertices, uint32_t num_vertices);
 	void RasterRender();
+	void RasterSetDepthTest(bool enable);
 	void RasterRenderDebugLines();
 	void RasterBlitScene(const RT_Vec2* top_left, const RT_Vec2* bottom_right, bool blit_blend);
 	void RasterBlit(RT_ResourceHandle src, const RT_Vec2* top_left, const RT_Vec2* bottom_right, bool blit_blend);

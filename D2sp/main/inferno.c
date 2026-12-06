@@ -201,6 +201,8 @@ void print_commandline_help()
 	printf( "  -shotlight <n>                Brightness of shots' light on walls in percent (default: 102)\n");
 	printf( "  -lampglow <n>                 Glow of lamps and light fixtures in percent (default: 40, 100 = full)\n");
 	printf( "  -lasercore <n>                How hot the core of a shot glows in percent (default: 100, 0 = like its shell)\n");
+	printf( "  -vrlights <n>                 Most moving lights per eye in VR, 1-64 (default: 40; the desktop uses 64)\n");
+	printf( "  -vrglow <percent>             Glow and bloom of energy weapons' shots in VR (default: 130, 100 = as on the desktop)\n");
 	printf( "  -headlight <n>                Headlight brightness in percent (default: 100)\n");
 	printf( "  -lavaglow <n>                 Glow of lava in percent (default: 35, 100 = like a lamp)\n");
 	printf( "  -shotradius <n>               How far a shot's light reaches, in game units (default: 35, 0 = the game's own)\n");

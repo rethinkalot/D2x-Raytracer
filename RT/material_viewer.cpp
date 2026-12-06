@@ -425,33 +425,18 @@ static void SaveIfModified(uint16_t bm_index)
 			RT_ConfigWriteString(&cfg, RT_StringLiteral("emissive_texture"), RT_StringFromCString(paths->emissive_texture));
 		}
 
-		if (changes & RT_MaterialModifiedFlags_Metalness)
-		{
-			RT_ConfigWriteFloat(&cfg, RT_StringLiteral("metalness"), material->metalness);
-		}
-
-		if (changes & RT_MaterialModifiedFlags_Roughness)
-		{
-			RT_ConfigWriteFloat(&cfg, RT_StringLiteral("roughness"), material->roughness);
-		}
-
-		if (changes & RT_MaterialModifiedFlags_EmissiveColor)
-		{
-			RT_ConfigWriteVec3(&cfg, RT_StringLiteral("emissive_color"), material->emissive_color);
-		}
-
-		if (changes & RT_MaterialModifiedFlags_EmissiveStrength)
-		{
-			RT_ConfigWriteFloat(&cfg, RT_StringLiteral("emissive_strength"), material->emissive_strength);
-		}
-
-		if (changes & RT_MaterialModifiedFlags_Flags)
-		{
-			RT_ConfigWriteInt(&cfg, RT_StringLiteral("blackbody"), !!(material->flags & RT_MaterialFlag_BlackbodyRadiator));
-			RT_ConfigWriteInt(&cfg, RT_StringLiteral("no_casting_shadow"), !!(material->flags & RT_MaterialFlag_NoCastingShadow));
-			RT_ConfigWriteInt(&cfg, RT_StringLiteral("is_light"), !!(material->flags & RT_MaterialFlag_Light));
-			RT_ConfigWriteInt(&cfg, RT_StringLiteral("fsr2_reactive_mask"), !!(material->flags & RT_MaterialFlag_Fsr2ReactiveMask));
-		}
+		// Every value is always written, even when it equals the built-in default. Files layer (Original root
+		// first, then the pack on top), so a key left out of the pack file let the root's value come back on
+		// the next load: e.g. blackbody switched off in a pack returned as on. (Same as D1.)
+		RT_ConfigWriteFloat(&cfg, RT_StringLiteral("metalness"), material->metalness);
+		RT_ConfigWriteFloat(&cfg, RT_StringLiteral("roughness"), material->roughness);
+		RT_ConfigWriteVec3(&cfg, RT_StringLiteral("emissive_color"), material->emissive_color);
+		RT_ConfigWriteFloat(&cfg, RT_StringLiteral("emissive_strength"), material->emissive_strength);
+		RT_ConfigWriteInt(&cfg, RT_StringLiteral("blackbody"), !!(material->flags & RT_MaterialFlag_BlackbodyRadiator));
+		RT_ConfigWriteInt(&cfg, RT_StringLiteral("no_casting_shadow"), !!(material->flags & RT_MaterialFlag_NoCastingShadow));
+		RT_ConfigWriteInt(&cfg, RT_StringLiteral("is_light"), !!(material->flags & RT_MaterialFlag_Light));
+		RT_ConfigWriteInt(&cfg, RT_StringLiteral("fsr2_reactive_mask"), !!(material->flags & RT_MaterialFlag_Fsr2ReactiveMask));
+		RT_ConfigWriteInt(&cfg, RT_StringLiteral("flicker"), !!(material->flags & RT_MaterialFlag_Flicker));
 
 		char bitmap_name[13];
 		piggy_get_bitmap_name(bm_index, bitmap_name);
@@ -466,7 +451,12 @@ static void SaveIfModified(uint16_t bm_index)
 			}
 		}
 
-		char *out_file = RT_ArenaPrintF(temp, "assets/textures/%s.material", bitmap_name);
+		// Save into the folder being worked in: the selected texture pack, or the Original root when none is
+		// selected. Saving to the root while a pack is active got overridden by the pack on the next start.
+		const char *pack = RT_GetTexturePack();
+		char *out_file = (pack && pack[0])
+			? RT_ArenaPrintF(temp, "assets/textures/%s/%s.material", pack, bitmap_name)
+			: RT_ArenaPrintF(temp, "assets/textures/%s.material", bitmap_name);
 		if (RT_SerializeConfigToFile(&cfg, out_file))
 		{
 			// Update last saved states so we know when the material has changed, again.
@@ -656,6 +646,7 @@ void RT_DoMaterialViewerMenus()
 			float recenter_y = FLT_MAX;
 
 			bool first_drawn_texture = true;
+			RT_MaterialThumbnailsFrame();
 
 			for (uint16_t bm_index = 0; bm_index < MAX_BITMAP_FILES; bm_index++)
 			{
@@ -745,7 +736,10 @@ void RT_DoMaterialViewerMenus()
 					height *= aspect;
 				}
 
-				RT_RenderImGuiTexture(material->albedo_texture, 64, height);
+				// Thumbnail of every texture, not only the ones this level loaded (loaded while on screen).
+				RT_ResourceHandle thumb = RT_GetMaterialThumbnail(bm_index, ImGui::IsRectVisible(ImVec2(64, 64)));
+				if (RT_RESOURCE_HANDLE_VALID(thumb))
+					RT_RenderImGuiTexture(thumb, 64, height);
 				ImGui::SetCursorPos(image_cursor_pos);
 
 				if (RT_RESOURCE_HANDLE_VALID(material->emissive_texture))

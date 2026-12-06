@@ -22,11 +22,23 @@
 #include "laser.h"
 #include "playsave.h"
 #include "shieldfx.h"
+#include "lighting.h"
+#include "vclip.h"
+#include "powerup.h"
+#include "piggy.h"
+#include "console.h"
+#include "args.h"
 #ifdef RT_DX12
 #include "RTgr.h"
+#elif defined(OGL)
+#include "shieldfx_gl.h" // same bubble structures, drawn by arch/ogl/shieldgl.c
 #endif
 
 extern g3s_lrgb compute_light_emission(int objnum); // lighting.c
+#ifdef RT_DX12
+// The raytracer has no Enhanced Lighting Effects setting: the spawn-in bubble is always on.
+static int enhanced_lighting_effects_on(void) { return 1; }
+#endif
 
 #define SHIELD_LIFETIME           1.0f   // seconds a hit ripple lasts
 #define MAX_SHIELD_IMPACTS        24
@@ -37,6 +49,15 @@ extern g3s_lrgb compute_light_emission(int objnum); // lighting.c
 #define ACTIVATION_FADE_DURATION  0.25f
 #define SWEEP_DURATION            0.48f
 #define SWEEP_ACTIVATION_FADE     0.18f
+// Spawn-in (Enhanced Lighting Effects): the appearance flash (mtrl02) grows a bubble out from
+// the centre, and the ship's real shield bubble grows with it, from a third of its size to
+// full as the flash plays (no top-to-bottom sweep), then holds and fades.
+#define SPAWN_BUBBLE_START        0.25f   // starts this far into the flash (fraction of it)
+#define SPAWN_BUBBLE_GROWN        0.95f   // full size and strength by then (fraction of the flash)
+#define SPAWN_BUBBLE_SMALL        0.35f   // size it starts at (fraction of the full bubble)
+#define SPAWN_BUBBLE_HOLD         1.00f   // then holds
+#define SPAWN_BUBBLE_OUT          0.50f   // then fades out over
+#define SPAWN_BUBBLE_VISIBILITY   0.70f
 #define SETTLE_TIME               2.0     // seconds after joining/level start/respawn
 
 typedef struct shield_impact
@@ -68,6 +89,7 @@ typedef struct shield_player
 	int    signature;
 	float  last_shields;          // < 0: not tracked yet
 	double shield_restarted;
+	double spawned_at;            // appeared then (kept across the reset when it reappears)
 	double collapse_started;
 	int    shield_collapsed;
 	int    was_invulnerable;
@@ -151,17 +173,39 @@ static void reset_player_visuals(shield_player *sp)
 void shieldfx_reset(void)
 {
 	int i;
+	double spawned[MAX_PLAYERS], now = now_seconds();
+	// a ship that has just appeared keeps its spawn-in bubble: at a new level the reset (in
+	// the first frame drawn) can come just after the ship appeared
+	for (i = 0; i < MAX_PLAYERS; i++)
+		spawned[i] = Shield_players[i].spawned_at;
 	memset(Impacts, 0, sizeof(Impacts));
 	Next_impact = 0;
 	memset(Shield_players, 0, sizeof(Shield_players));
 	for (i = 0; i < MAX_PLAYERS; i++)
 	{
 		Shield_players[i].signature = -1;
+		Shield_players[i].spawned_at = now >= spawned[i] && now - spawned[i] < 1.0 ? spawned[i] : -100.0;
 		reset_player_visuals(&Shield_players[i]);
 	}
 	memset(&First_person, 0, sizeof(First_person));
 	First_person.need_rebase = 1;
 	Local_converting_until = -100.0;
+}
+
+void shieldfx_player_spawned(object *playerobj)
+{
+	int pnum;
+	if (!playerobj || (playerobj->type != OBJ_PLAYER && playerobj->type != OBJ_GHOST))
+		return;
+	pnum = playerobj->id;
+#ifdef OGL
+	if (GameArg.DbgGlDebug) // -gldebug
+		con_printf(CON_NORMAL, "Spawn-in: player %d, Enhanced Lighting Effects %s, Shield Effects %s\n",
+			pnum, enhanced_lighting_effects_on() ? "on" : "off", shield_effects_wanted() ? "on" : "off");
+#endif
+	if (pnum < 0 || pnum >= MAX_PLAYERS || !enhanced_lighting_effects_on())
+		return;
+	Shield_players[pnum].spawned_at = now_seconds();
 }
 
 void shieldfx_local_converting(void)
@@ -306,13 +350,30 @@ void shieldfx_confirmed_hit(int pnum, const vms_vector *hit_point)
 	Predicted_hit[pnum].at = -100.0;
 }
 
-#ifdef RT_DX12
+#if defined(RT_DX12) || defined(OGL)
 static RT_Vec3 shield_color(float fraction)
 {
 	const float t = saturatef(fraction);
 	return RT_Vec3Make(0.16f + (0.42f - 0.16f) * t,
 	                   0.22f + (0.52f - 0.22f) * t,
 	                   1.55f + (2.85f - 1.55f) * t);
+}
+
+// The invulnerability bubble's colour: a deep navy blue (strongest channel 1), well apart
+// from the normal shields' light blue. (It was taken from the invulnerability pickup, a pale
+// violet.)
+static void invul_pickup_color(float out[3])
+{
+	out[0] = 0.04f; out[1] = 0.10f; out[2] = 1.0f; // navy
+}
+
+// Your own invulnerability bubble's light this frame (shield colour x how strongly it shows),
+// for the 3D cockpit to be lit by; 0 when there is none.
+static float Self_invul_glow[3];
+
+void shieldfx_self_invul_glow(float rgb[3])
+{
+	rgb[0] = Self_invul_glow[0]; rgb[1] = Self_invul_glow[1]; rgb[2] = Self_invul_glow[2];
 }
 
 static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
@@ -322,7 +383,8 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 	object *obj;
 	float hp, critical, invul_fade, activation_fade, restart_age, restart_fade, collapse_age, collapse_fade;
 	float age, impact_fade, fraction, expiry = 0.0f, radius;
-	int invulnerable, invul_ending, destabilizing, restarting, collapsing, i;
+	int invulnerable, invul_ending, destabilizing, restarting, collapsing, spawning, i;
+	float spawn_age, spawn_in, spawn_visibility = 0.0f, spawn_size = 1.0f;
 	RT_ShieldBubble *bubble;
 
 	// (Single player does not mark the local pilot as connected.)
@@ -426,6 +488,31 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 	collapsing = !restarting && collapse_age >= 0.0f && collapse_age < FADE_DURATION;
 	collapse_fade = collapsing ? saturatef(collapse_age / FADE_DURATION) : 0.0f;
 
+	// Just appeared: the bubble grows with the appearance flash (see SPAWN_BUBBLE_*)
+	{
+		float flash = f2fl(Vclip[VCLIP_PLAYER_APPEARANCE].play_time);
+		if (flash <= 0.0f || flash > 3.0f)
+			flash = 0.8f;
+		spawn_age = (float)(now - sp->spawned_at) - flash * SPAWN_BUBBLE_START;
+		spawn_in = flash * (SPAWN_BUBBLE_GROWN - SPAWN_BUBBLE_START);
+	}
+	spawning = sp->spawned_at > -50.0 && spawn_age >= 0.0f &&
+		spawn_age < spawn_in + SPAWN_BUBBLE_HOLD + SPAWN_BUBBLE_OUT;
+	if (spawning)
+	{
+		if (spawn_age < spawn_in)
+		{
+			float g = spawn_age / spawn_in;
+			g = 1.0f - (1.0f - g) * (1.0f - g); // eases out: quick at first, settling at full size
+			spawn_size = SPAWN_BUBBLE_SMALL + (1.0f - SPAWN_BUBBLE_SMALL) * g;
+			spawn_visibility = SPAWN_BUBBLE_VISIBILITY * g;
+		}
+		else
+			spawn_visibility = SPAWN_BUBBLE_VISIBILITY *
+				(spawn_age < spawn_in + SPAWN_BUBBLE_HOLD ? 1.0f :
+				 1.0f - saturatef((spawn_age - spawn_in - SPAWN_BUBBLE_HOLD) / SPAWN_BUBBLE_OUT));
+	}
+
 	for (i = 0; i < MAX_SHIELD_IMPACTS; i++)
 	{
 		const shield_impact *hit = &Impacts[i];
@@ -435,7 +522,7 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 			active = hit;
 	}
 
-	if (!active && !invulnerable && !invul_ending && !destabilizing && !restarting && !collapsing && sp->charge <= 0.0f)
+	if (!active && !invulnerable && !invul_ending && !destabilizing && !restarting && !collapsing && !spawning && sp->charge <= 0.0f)
 		return;
 	if (fx->bubble_count >= RT_MAX_SHIELD_BUBBLES)
 		return;
@@ -447,6 +534,8 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 		expiry = saturatef((4.0f - (float)(sp->invul_end - now)) / 4.0f);
 
 	radius = f2fl(obj->size) * SHIELD_RADIUS_SCALE * RT_VRObjectScale();
+	if (spawning && !invulnerable && !collapsing && !restarting)
+		radius *= spawn_size;
 
 	bubble = &fx->bubbles[fx->bubble_count++];
 	memset(bubble, 0, sizeof(*bubble));
@@ -460,19 +549,32 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 	bubble->impact_fade = restarting ? 0.0f : impact_fade;
 	bubble->damage = 1.0f - fraction;
 	bubble->shutdown_fade = invul_ending ? invul_fade : collapse_fade;
-	bubble->self_bubble = pnum == Player_num ? 1.0f : 0.0f;
+	// Seen from inside only while you are looking out of that ship: flying a
+	// guided missile, your own bubble is an ordinary one around the ship.
+	bubble->self_bubble = (pnum == Player_num && Viewer == obj) ? 1.0f : 0.0f;
 	bubble->charging = sp->charge;
 
 	if (invulnerable || invul_ending)
 	{
 		// Gold containment field with an energy pulse.
-		bubble->shield_color = RT_Vec3Make(2.55f, 0.88f, 0.14f);
-		bubble->impact_color = RT_Vec3Make(3.5f, 2.25f, 0.64f);
+		// in the invulnerability pickup's colour (it was a fixed gold)
+		float ic[3];
+		invul_pickup_color(ic);
+		bubble->shield_color = RT_Vec3Make(1.5f * ic[0], 1.5f * ic[1], 1.5f * ic[2]); // dimmer: darker
+		bubble->impact_color = RT_Vec3Make(2.4f * (0.2f + 0.8f * ic[0]), 2.4f * (0.2f + 0.8f * ic[1]), 2.4f * (0.2f + 0.8f * ic[2]));
 		bubble->visibility = 0.70f;
 		bubble->invulnerable = 1.0f;
 		bubble->expiry_warning = expiry;
 		bubble->activation_fade = activation_fade;
 		bubble->destabilizing = 0.0f;
+		if (pnum == Player_num)
+		{
+			// formed as far as the power-up sweep has got, gone as the shutdown sweeps it away
+			float k = bubble->visibility * activation_fade * (1.0f - bubble->shutdown_fade);
+			Self_invul_glow[0] = bubble->shield_color.x * k;
+			Self_invul_glow[1] = bubble->shield_color.y * k;
+			Self_invul_glow[2] = bubble->shield_color.z * k;
+		}
 	}
 	else
 	{
@@ -487,9 +589,18 @@ static void build_player_bubble(RT_ShieldEffects *fx, int pnum, double now)
 		// Keep the bubble on screen while energy is being pumped into it.
 		if (bubble->visibility < 0.60f * sp->charge)
 			bubble->visibility = 0.60f * sp->charge;
+		// Just appeared: whole (no sweep), at least as strong as the spawn-in hold
+		if (spawning && !collapsing && !restarting)
+		{
+			if (bubble->visibility < spawn_visibility)
+				bubble->visibility = spawn_visibility;
+#ifdef OGL // the raytracer's bubble has no spawn layer; visibility above carries it
+			bubble->spawning = spawn_visibility / SPAWN_BUBBLE_VISIBILITY;
+#endif
+		}
 		bubble->invulnerable = 0.0f;
 		bubble->expiry_warning = 0.0f;
-		bubble->activation_fade = restart_fade;
+		bubble->activation_fade = restarting ? restart_fade : 1.0f;
 		bubble->destabilizing = destabilizing ? 1.0f : 0.0f;
 	}
 }
@@ -617,7 +728,7 @@ static void build_first_person_sweep(RT_ShieldEffects *fx, double now)
 
 void shieldfx_frame(void)
 {
-#ifdef RT_DX12
+#if defined(RT_DX12) || defined(OGL)
 	static int last_level = -1;
 	static fix64 last_time = 0;
 	RT_ShieldEffects fx;
@@ -632,6 +743,7 @@ void shieldfx_frame(void)
 	last_time = GameTime64;
 
 	memset(&fx, 0, sizeof(fx));
+	Self_invul_glow[0] = Self_invul_glow[1] = Self_invul_glow[2] = 0.0f;
 	fx.sweep_progress = -1.0f;
 	now = now_seconds();
 	fx.time = (float)fmod(now, 2048.0);

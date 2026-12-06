@@ -25,6 +25,12 @@ void dx12_init_texture(grs_bitmap* bm);
 int dx12_internal_string(int x, int y, const char* s);
 void dx12_init_font(grs_font* font);
 uint32_t* dx12_load_bitmap_pixel_data(RT_Arena* arena, grs_bitmap* bitmap);
+// Game textures for the raytracer are converted with the game's own palette (set by load_palette),
+// not whatever palette is active: a D2 briefing picture's palette turned the no-pack briefing robot blue.
+extern unsigned char rt_texture_palette[256 * 3];
+extern int rt_texture_palette_valid;
+uint32_t* dx12_load_bitmap_pixel_data_pal(RT_Arena* arena, grs_bitmap* bitmap, const unsigned char* palette);
+uint32_t* dx12_load_texture_pixel_data(RT_Arena* arena, grs_bitmap* bitmap);
 bool dx12_ubitmapm_cs(int x, int y, int dw, int dh, grs_bitmap* bm, int c, int scale);
 // Draws bm as a flat colour (r,g,b) with opacity a, shaped by bm's alpha.
 bool dx12_ubitmapm_cs_mask(int x, int y, int dw, int dh, grs_bitmap* bm, float r, float g, float b, float a, int scale);

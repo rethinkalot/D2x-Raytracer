@@ -4,7 +4,7 @@
 
 **Two Descent 2 engines. One battlefield.**
 
-## ⬇️ Download (build 4.0)
+## ⬇️ Download (build 1.2)
 
 | Build | Zip | What's in it |
 |---|---|---|
@@ -13,9 +13,9 @@
 
 Unzip into your Descent 2 game folder (the game's own HOG/PIG/HAM files are needed). Both builds join each other's games. The HD texture packs (RTXRethink, RTXDmax) and the HD menu/font DXAs are separate downloads; the raytracer runs on the original texture set without them.
 
-## 🆕 Latest (Dec 3, build 4.0)
+## 🆕 Latest (Dec 3, build 0.4.0)
 
-All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the same build number at the bottom of the main menu: "D2X Raytracer … SLikeNet 4.0" and "D2X-Redux … SLikeNet GL 4.0".
+All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the same build number at the bottom of the main menu: "D2X Raytracer … SLikeNet 0.4.0" and "D2X-Redux … SLikeNet GL 0.4.0".
 
 - **OpenGL effects (SLikeNet GL, DMAX's Update 12):** HDR, bloom, per-pixel dynamic light, glowing shots and explosions, the "Enhanced Lighting Effects" switch (also a host option), "Reduced Shield Flash", a spawn-in flash with the shield bubble forming, and DMAX's newer 3D cockpit model. SSAO was dropped.
 - **Stock weapon lights:** RETHINK's tuned `weapon_fx` values are built in (homing missiles light the walls light blue, explosions dark orange). A `weapon_fx.cfg` in the game folder still overrides them and is re-read while the game runs. Missiles never go darker than 45%, so they stay visible without glowing.
@@ -23,15 +23,6 @@ All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the sam
 - **Host option: Allow Enhanced Turning** plus a "Max Turn Limit" slider (16 = uncapped). Off = classic turn caps for everyone; on = each pilot's own Enhanced Turn Limits, never above the slider. A host without the option allows everything, as before.
 - **Two copies on one PC:** the 1 ms timer and the opt-out from Windows' background throttling now run in every build, so the window without focus no longer stalls.
 - **Raytracer:** the briefing robot is drawn the stock way (crisp base colour from the selected pack, no ray tracing); `-gl_fixedfont` keeps menus their normal size; the exe and window have the Descent icon.
-
-## About
-
-This branch holds two Descent 2 builds side by side, and for the first time they can play in the same match:
-
-- **D2X Raytracer (DMAX 12)** (`D2Rsp/` + `RT/`): Descent 2 running on a real-time **DirectX 12 path tracer**, with soft shadows, path-traced global illumination, bloom, TAA, motion blur and physically based materials. The mines have never looked like this.
-- **D2X-Redux SLikeNet** (`D2sp/`): the fast, tight, competitive OpenGL build with SLikeNet networking, observers, demos and speedrun tools.
-
-One pilot can fly path-traced and the other classic OpenGL, in the same game. Both see each other's shield bubbles, both use the same field of view, and the co-op robots behave the same in both builds. That's what *parity* means here.
 
 ---
 

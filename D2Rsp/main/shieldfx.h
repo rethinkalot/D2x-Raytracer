@@ -25,6 +25,10 @@ void shieldfx_player_hit(object *playerobj, object *weapon, vms_vector *hit_poin
 // "Only Show Confirmed Hit Sparks"): their bubble ripples now (multi.c).
 void shieldfx_confirmed_hit(int pnum, const vms_vector *hit_point);
 
+// A ship has just appeared (respawn, level start; create_player_appearance_effect): with
+// Enhanced Lighting Effects on, its shield bubble forms round it and fades away.
+void shieldfx_player_spawned(object *playerobj);
+
 // Another player's shield state from the network.
 void shieldfx_remote_state(int pnum, fix shields, int invulnerable, int converting, fix invul_elapsed, fix invul_remaining);
 
@@ -39,5 +43,9 @@ void shieldfx_frame(void);
 
 // Alpha (0..1) of the red pulse over the cockpit ship gauge; 0 = none.
 float shieldfx_gauge_pulse(void);
+
+// Your own invulnerability bubble's light this frame (HDR rgb, 0 = none): the 3D cockpit
+// is lit by it (cockpit3d.c).
+void shieldfx_self_invul_glow(float rgb[3]);
 
 #endif

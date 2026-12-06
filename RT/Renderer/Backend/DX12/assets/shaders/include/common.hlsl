@@ -764,7 +764,8 @@ void GetHitMaterialAndUVs(InstanceData instance_data, RT_Triangle hit_triangle, 
 // Glowing (blackbody) materials that cast no shadow: explosions, sparks, muzzle flashes, weapon blobs.
 bool IsEnergyEffect(Material material)
 {
-	return (material.flags & RT_MaterialFlag_BlackbodyRadiator) && (material.flags & RT_MaterialFlag_NoCastingShadow);
+	// A light (the flare) is never an effect: the Effect Glow slider must not turn it off (RETHINK 2026-12-06).
+	return (material.flags & RT_MaterialFlag_BlackbodyRadiator) && (material.flags & RT_MaterialFlag_NoCastingShadow) && !(material.flags & RT_MaterialFlag_Light);
 }
 
 // Glow sliders: effects, the faint self-glow of glow-mapped surfaces (authored at 0.2 or less),

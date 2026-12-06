@@ -1,0 +1,6 @@
+emissive_strength = 12.350000
+emissive_color = 0.191176, 0.074034, 0.074034
+blackbody = 1
+no_casting_shadow = 0
+is_light = 1
+fsr2_reactive_mask = 0

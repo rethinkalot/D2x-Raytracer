@@ -102,6 +102,17 @@ struct GlobalConstantBuffer
 	float    viewport_offset_y;
 	int      ray_segment;
 	bool     external;
+
+	// 3D cockpit (render.c): minimum brightness, invulnerability glow, cloak amount + colour, time in seconds
+	float    cockpit_floor;
+	float    cockpit_glow_r;
+	float    cockpit_glow_g;
+	float    cockpit_glow_b;
+	float    cockpit_cloak;
+	float    cockpit_cloak_r;
+	float    cockpit_cloak_g;
+	float    cockpit_cloak_b;
+	float    cockpit_time;
 };
 
 struct GenMipMapSettings

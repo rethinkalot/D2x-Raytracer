@@ -257,6 +257,12 @@ void ReadCmdArgs(void)
 	GameArg.GfxLaserCore 		= get_int_arg("-lasercore", 100);
 	if (GameArg.GfxLaserCore < 0) GameArg.GfxLaserCore = 0;
 	if (GameArg.GfxLaserCore > 300) GameArg.GfxLaserCore = 300;
+	GameArg.GfxVRLights 		= get_int_arg("-vrlights", 40);
+	if (GameArg.GfxVRLights < 1) GameArg.GfxVRLights = 1;
+	if (GameArg.GfxVRLights > 64) GameArg.GfxVRLights = 64; // OGL_FX_MAX_LIGHTS
+	GameArg.GfxVRGlow 		= get_int_arg("-vrglow", 130);
+	if (GameArg.GfxVRGlow < 0) GameArg.GfxVRGlow = 0;
+	if (GameArg.GfxVRGlow > 300) GameArg.GfxVRGlow = 300;
 	GameArg.GfxHeadlight 		= get_int_arg("-headlight", 100);
 	if (GameArg.GfxHeadlight < 0) GameArg.GfxHeadlight = 0;
 	if (GameArg.GfxHeadlight > 200) GameArg.GfxHeadlight = 200;

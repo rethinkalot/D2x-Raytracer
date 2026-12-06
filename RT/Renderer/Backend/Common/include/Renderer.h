@@ -135,6 +135,12 @@ typedef struct RT_RendererIO
 	bool debug_line_depth_enabled;
 	RT_Vec4 screen_overlay_color;
 	float delta_time;
+	// 3D cockpit effects, set by the game every frame (render.c)
+	float cockpit_floor;        // minimum brightness, x the Cockpit Brightness setting
+	RT_Vec3 cockpit_glow;       // invulnerability light on the cockpit
+	float cockpit_cloak;        // 0..1 cloaked
+	RT_Vec3 cockpit_cloak_color;
+	float cockpit_time;
 
 	// in/out:
 	int debug_render_mode;
@@ -317,6 +323,7 @@ typedef struct RT_RasterTrianglesParams
 	RT_ResourceHandle texture_handle;
 	RT_RasterTriVertex* vertices;
 	uint32_t num_vertices;
+	RT_ResourceHandle emissive_handle; // optional: added on top, unlit (briefing robot glow)
 } RT_RasterTrianglesParams;
 
 typedef struct RT_RasterLinesParams
@@ -486,6 +493,7 @@ RT_API void RT_RasterBlitScene(const RT_Vec2* top_left, const RT_Vec2* bottom_ri
 RT_API void RT_RasterBlit(RT_ResourceHandle src, const RT_Vec2* top_left, const RT_Vec2* bottom_right, bool blit_blend);
 // Used to flush the rasterizer with all pending geometry that needs to be drawn
 RT_API void RT_RasterRender();
+RT_API void RT_RasterSetDepthTest(bool enable); // triangles flushed while on are depth-tested (pos.z: nearer = larger, 0..1)
 
 // -------------------------------------------------------------------------------
 // Dear ImGui functions
@@ -500,6 +508,9 @@ RT_API void RT_QueueScreenshot(const char *file_name);
 RT_API bool RT_GetRetraceRays();
 
 RT_API void RT_Flush();
+// Waits until the GPU is idle and frees every released texture/mesh right away (instead of a few frames later).
+// Used when a texture pack is switched, so the old and new packs are never both in video memory.
+RT_API void RT_FlushReleases(void);
 // Before rendering another view (e.g. a cockpit camera) that reuses this frame's
 // scene data. Same as RT_Flush on desktop; in VR it does not wait for the eyes.
 RT_API void RT_WaitForSharedSceneData(void);

@@ -39,9 +39,9 @@ TWEAK_BOOL   ("Path-space Regularization", path_space_regularization, true)
 TWEAK_BOOL   ("Object Motion Vectors",     object_motion_vectors,     true)
 TWEAK_BOOL   ("Enable Normal Maps",        enable_normal_maps,        true)
 TWEAK_BOOL   ("Ignore Me...",              smooth_textures,           false)
-TWEAK_OPTIONS("Base Color Sampler",        albedo_sample_linear,             0, "Point", "Linear")
-TWEAK_OPTIONS("Normal Map Sampler",        normal_sample_linear,             0, "Point", "Linear")
-TWEAK_OPTIONS("Metallic/Roughness Sampler",metallic_roughness_sample_linear, 0, "Point", "Linear")
+TWEAK_OPTIONS("Base Color Sampler",        albedo_sample_linear,             1, "Point", "Linear")
+TWEAK_OPTIONS("Normal Map Sampler",        normal_sample_linear,             1, "Point", "Linear")
+TWEAK_OPTIONS("Metallic/Roughness Sampler",metallic_roughness_sample_linear, 1, "Point", "Linear")
 TWEAK_BOOL   ("Override Materials",        override_materials,        false)
 TWEAK_BOOL   ("Retrace Rays",              retrace_rays,              false)
 TWEAK_FLOAT  ("Specular",                  specular_scale,            1.0,      0,    1) // scales specular/reflections (also in Raytracing Options)
@@ -52,6 +52,7 @@ TWEAK_BOOL   ("Projectiles Cast Shadows",  projectiles_cast_shadows,  true)  // 
 TWEAK_FLOAT  ("Surface Glow Max",          surface_glow,              0.20,     0,    1) // cap for the faint self-glow of glow-mapped textures (authored at 0.15); the game menu stays at or below it
 TWEAK_FLOAT  ("Light Glow",                light_glow,                1.0,      0,    4) // glow of lights, panels, signs, lava (textures authored above 0.2)
 TWEAK_FLOAT  ("Effect Glow",               effect_glow,               1.0,      0,    4) // glow of explosions, sparks, weapon blobs
+TWEAK_FLOAT  ("Cockpit Brightness",        cockpit_brightness,        1.0,      0,    4) // 3D cockpit: scales its minimum brightness (it is also lit by the scene; gauges/monitors always full)
 TWEAK_FLOAT  ("Override Metallic",         override_metallic,         0,        0,    1)
 TWEAK_FLOAT  ("Override Roughness",        override_roughness,        0.3,      0,    1)
 // ------------------------------------------------------------------------------------------------------------------

@@ -25,10 +25,11 @@
 #include "ogl_fx.h"
 
 extern vms_vector Viewer_eye; // render.c, valid during render
+extern int VR_eye_pass;       // vr.c: 0 = desktop, 1/2 = a headset eye
 
 static RT_ShieldEffects Shield_fx;
 static GLuint Bubble_prog, Sweep_prog;
-static GLint  Bubble_umat, Bubble_ushield, Bubble_uimpact, Bubble_udir, Bubble_up0, Bubble_up1, Bubble_utime, Bubble_uselfgain, Bubble_uhdr, Bubble_uspawn;
+static GLint  Bubble_umat, Bubble_ushield, Bubble_uimpact, Bubble_udir, Bubble_up0, Bubble_up1, Bubble_utime, Bubble_uselfgain, Bubble_uhdr, Bubble_uspawn, Bubble_uvr;
 static GLint  Sweep_usize, Sweep_up0, Sweep_up1;
 
 #define SHIELD_APOS    0
@@ -67,6 +68,7 @@ static const char *Bubble_fs =
 	"uniform float uselfgain; // your own bubble, seen from inside: strength (D2_SELF_SHIELD_GAIN)\n"
 	"uniform float uhdr;      // 1 = drawn into the HDR target: no tone curve here, bright arcs bloom\n"
 	"uniform float uspawn;    // 0..1 the spawn-in bubble\n"
+	"uniform float uvr;       // 1 = a VR eye\n"
 	"float sat(float v) { return clamp(v, 0.0, 1.0); }\n"
 	"float flowf(vec3 l, float t) {\n"
 	"  float a = sin(dot(l, vec3(4.1, 2.7, 3.6)) * 2.15 + t * 1.35);\n"
@@ -157,10 +159,14 @@ static const char *Bubble_fs =
 	// a stuttering, flickering one when the shields are critical. It forms and discharges
 	// top to bottom with the power-up and shutdown sweeps below.
 	"  float wall = smoothstep(0.04, 0.42, 1.0 - abs(normalize(veye).z));\n"
-	"  float film = self_bubble * (0.35 + 0.65 * flow) * (0.30 + wall * 1.40) * shimmer\n"
+	// The spawn-in bubble in VR: across the whole view and a bit stronger. Kept to the
+	// edges of the view, it fell on the blurry rim of the headset's lenses and went unseen.
+	"  float edge_w = 0.30 + wall * 1.40;\n"
+	"  float spawn_w = mix(1.0, (0.90 + wall * 0.60) * 1.3 / edge_w, uvr);\n"
+	"  float film = self_bubble * (0.35 + 0.65 * flow) * edge_w * shimmer\n"
 	"             * (invulnerable * 0.11 * invul_pulse * (1.0 + expiry_warning * warning_flash * 1.5)\n"
 	"                + destabilizing * 0.13 * (0.35 + warning_stutter * 0.90 + warning_flash * 0.80)\n"
-	"                + uspawn * 0.12);\n"
+	"                + uspawn * 0.12 * spawn_w);\n"
 	"  rgb += shield_color * film;\n"
 	"  alpha += film * 2.5;\n"
 	"  if (charging > 0.0) {\n"
@@ -295,6 +301,7 @@ void ogl_init_shield_prog(void)
 		Bubble_uselfgain = glGetUniformLocation(Bubble_prog, "uselfgain");
 		Bubble_uhdr = glGetUniformLocation(Bubble_prog, "uhdr");
 		Bubble_uspawn = glGetUniformLocation(Bubble_prog, "uspawn");
+		Bubble_uvr = glGetUniformLocation(Bubble_prog, "uvr");
 	}
 	Sweep_prog = shield_mk_prog(Sweep_vs, Sweep_fs);
 	if (Sweep_prog)
@@ -390,6 +397,7 @@ void ogl_draw_shield_bubbles(void)
 	// when you are hit) only faintly; other ships' bubbles as they were
 	glUniform1f(Bubble_uselfgain, self_shield_gain() * (GameCfg.ReducedShieldFlash ? 0.12f : 1.0f));
 	glUniform1f(Bubble_uhdr, ogl_fx_hdr_active() ? 1.0f : 0.0f);
+	glUniform1f(Bubble_uvr, VR_eye_pass > 0 ? 1.0f : 0.0f);
 	glEnableVertexAttribArray(SHIELD_APOS);
 	glEnableVertexAttribArray(SHIELD_ANORMAL);
 	glEnableVertexAttribArray(SHIELD_AVIEW);

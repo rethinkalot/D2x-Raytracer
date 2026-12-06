@@ -924,7 +924,7 @@ int dx12_internal_string(int x, int y, const char* s)
 	return 0;
 }
 
-uint32_t* dx12_load_bitmap_pixel_data(RT_Arena* arena, grs_bitmap* bitmap)
+uint32_t* dx12_load_bitmap_pixel_data_pal(RT_Arena* arena, grs_bitmap* bitmap, const unsigned char* palette)
 {
 	if (bitmap->bm_type == BM_RGBA8)
 	{
@@ -965,9 +965,9 @@ uint32_t* dx12_load_bitmap_pixel_data(RT_Arena* arena, grs_bitmap* bitmap)
 				}
 
 #if 0
-				(*(dst_ptr++)) = gr_palette[c * 3] * 4;
-				(*(dst_ptr++)) = gr_palette[c * 3 + 1] * 4;
-				(*(dst_ptr++)) = gr_palette[c * 3 + 2] * 4;
+				(*(dst_ptr++)) = palette[c * 3] * 4;
+				(*(dst_ptr++)) = palette[c * 3 + 1] * 4;
+				(*(dst_ptr++)) = palette[c * 3 + 2] * 4;
 				(*(dst_ptr++)) = 255;
 #else
 				if (c == 254 && (bitmap->bm_flags & BM_FLAG_SUPER_TRANSPARENT))
@@ -986,9 +986,9 @@ uint32_t* dx12_load_bitmap_pixel_data(RT_Arena* arena, grs_bitmap* bitmap)
 				}
 				else
 				{
-					(*(dst_ptr++)) = gr_palette[c * 3] * 4;
-					(*(dst_ptr++)) = gr_palette[c * 3 + 1] * 4;
-					(*(dst_ptr++)) = gr_palette[c * 3 + 2] * 4;
+					(*(dst_ptr++)) = palette[c * 3] * 4;
+					(*(dst_ptr++)) = palette[c * 3 + 1] * 4;
+					(*(dst_ptr++)) = palette[c * 3 + 2] * 4;
 					(*(dst_ptr++)) = 255;//not transparent
 				}
 #endif
@@ -997,6 +997,19 @@ uint32_t* dx12_load_bitmap_pixel_data(RT_Arena* arena, grs_bitmap* bitmap)
 	}
 
 	return pixels;
+}
+
+unsigned char rt_texture_palette[256 * 3];
+int rt_texture_palette_valid = 0;
+
+uint32_t* dx12_load_bitmap_pixel_data(RT_Arena* arena, grs_bitmap* bitmap)
+{
+	return dx12_load_bitmap_pixel_data_pal(arena, bitmap, gr_palette); // menus, briefing pictures: the active palette
+}
+
+uint32_t* dx12_load_texture_pixel_data(RT_Arena* arena, grs_bitmap* bitmap)
+{
+	return dx12_load_bitmap_pixel_data_pal(arena, bitmap, rt_texture_palette_valid ? rt_texture_palette : gr_palette);
 }
 
 #include "RTmaterials.h"

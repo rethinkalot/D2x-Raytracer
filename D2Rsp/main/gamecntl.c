@@ -63,6 +63,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "sounds.h"
 #include "args.h"
 #include "gameseq.h"
+#include "mission.h"
 #include "automap.h"
 #include "text.h"
 #include "powerup.h"
@@ -793,6 +794,56 @@ dump_door_debugging_info()
 }
 #endif
 
+// Esc menu "Change Map" in single player (RETHINK): the same mission list and level prompt as the
+// multiplayer host's; the picked level starts like New Game (fresh ship and stats, same difficulty)
+static void single_change_map_picked(const char *filename, int num_levels)
+{
+	newmenu_item m[2];
+	char info_text[80], num_text[10], mission[64];
+	int choice, level;
+
+	for (;;)
+	{
+		memset(m, 0, sizeof(m));
+		if (num_levels > 0)
+			sprintf(info_text, "%s %d", TXT_START_ANY_LEVEL, num_levels);
+		else
+			strcpy(info_text, TXT_SELECT_START_LEV);
+		strcpy(num_text, "1");
+		m[0].type = NM_TYPE_TEXT; m[0].text = info_text;
+		m[1].type = NM_TYPE_INPUT; m[1].text_len = 10; m[1].text = num_text;
+
+		choice = newmenu_do(NULL, TXT_SELECT_START_LEV, 2, m, NULL, NULL);
+		if (choice == -1 || num_text[0] == 0)
+			return;
+		level = atoi(num_text);
+		if (level > 0 && (num_levels <= 0 || level <= num_levels) && level <= MAX_LEVELS_PER_MISSION)
+			break;
+		nm_messagebox(NULL, 1, TXT_OK, TXT_INVALID_LEVEL);
+	}
+
+	if (Endlevel_sequence || (Game_mode & GM_MULTI) || !Game_wind)
+		return;
+	memset(mission, 0, sizeof(mission));
+	strncpy(mission, filename, sizeof(mission) - 1);	// the mission list is freed when this menu closes
+	if (d_stricmp(mission, Current_mission_filename) && !load_mission_by_name(mission))
+	{
+		nm_messagebox(NULL, 1, TXT_OK, "Mission '%s' not found.", mission);
+		return;	// (the current mission stays loaded)
+	}
+	if (level > Last_level)
+		level = Last_level;
+	// hidden while loading, as the level warp cheat does
+	window_set_visible(Game_wind, 0);
+	StartNewGame(level);
+	window_set_visible(Game_wind, 1);
+}
+
+static void single_change_map_start(void)
+{
+	select_mission_for_change_map("Change Map\n\nSelect mission", single_change_map_picked);
+}
+
 //this is for system-level keys, such as help, etc.
 //returns 1 if screen changed
 int HandleSystemKey(int key)
@@ -812,7 +863,9 @@ int HandleSystemKey(int key)
 				int choice;
 				int allow_loadsave = !(Game_mode & GM_MULTI) || (Game_mode & GM_MULTI_COOP);
 				// The host of a multiplayer game also gets "Change Map" (pick a mission and level)
-				int allow_change_map = (Game_mode & GM_MULTI) && multi_i_am_master() && !Endlevel_sequence;
+				// the multiplayer host gets "Change Map" (pick a mission and level), and so does single player
+				// (not while a demo plays)
+				int allow_change_map = ((Game_mode & GM_MULTI) ? multi_i_am_master() : Newdemo_state != ND_STATE_PLAYBACK) && !Endlevel_sequence;
 				if (allow_change_map)
 					choice = allow_loadsave ?
 						nm_messagebox(NULL, 5, "Abort Game", TXT_OPTIONS_, "Save Game...", TXT_LOAD_GAME, "Change Map", "Game Menu") :
@@ -823,7 +876,10 @@ int HandleSystemKey(int key)
 						nm_messagebox(NULL, 2, "Abort Game", TXT_OPTIONS_, "Game Menu");
 				if (allow_change_map && choice == (allow_loadsave ? 4 : 2))
 				{
-					multi_change_map_start();
+					if (Game_mode & GM_MULTI)
+						multi_change_map_start();
+					else
+						single_change_map_start();
 					return 1;
 				}
 				switch(choice)

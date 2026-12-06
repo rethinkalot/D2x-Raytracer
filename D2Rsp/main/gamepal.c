@@ -89,6 +89,15 @@ int load_palette(char *name,int used_for_level,int no_change_screen)
 		strncpy(last_palette_loaded,name,sizeof(last_palette_loaded));
 
 		gr_use_palette_table(name);
+#ifdef RT_DX12
+		// the game's texture palette (groupa.256 or the level's), for converting game textures; not the
+		// menu palette (default.256) nor a briefing picture's (see dx12.h)
+		if (d_stricmp(name, MENU_PALETTE) != 0)
+		{
+			memcpy(rt_texture_palette, gr_palette, sizeof(rt_texture_palette));
+			rt_texture_palette_valid = 1;
+		}
+#endif
 
 		if (Game_wind && !no_change_screen)
 			gr_remap_bitmap_good( &grd_curscreen->sc_canvas.cv_bitmap, old_pal, -1, -1 );

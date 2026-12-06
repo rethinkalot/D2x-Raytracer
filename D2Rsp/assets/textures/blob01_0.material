@@ -3,3 +3,4 @@ no_casting_shadow = 1
 emissive_strength = 3.500000
 is_light = 0
 fsr2_reactive_mask = 0
+emissive_color = 0.021530, 0.021530, 0.274510

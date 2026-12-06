@@ -77,6 +77,7 @@ CockpitSettings g_rt_cockpit_settings = {
 };
 
 RT_GLTFNode* g_rt_cockpit_gltf;
+uint32_t g_rt_cockpit_light_color = 0xFFFFFFFF; // grey level = local light, 50..100 % (render.c)
 RT_FreeCamInfo g_rt_free_cam_info = { 0 };
 int light_culling_heuristic = 1;
 int max_rec_depth = 32;
@@ -1333,6 +1334,33 @@ void RT_DrawPolyModelTree(const int meshnumber, const int signature, ubyte objec
     // Get model to render
     polymodel* model = &Polygon_models[meshnumber];
 
+	// DIAGNOSTIC (2026-12-06, remove when the black reactor / drone eye are fixed): the first time each model is drawn,
+	// write every texture it uses and that material's live state to model_materials.log.
+	{
+		static unsigned char logged[MAX_POLYGON_MODELS];
+		if (meshnumber >= 0 && meshnumber < MAX_POLYGON_MODELS && !logged[meshnumber])
+		{
+			FILE *ml = fopen("model_materials.log", "a");
+			logged[meshnumber] = 1;
+			if (ml)
+			{
+				fprintf(ml, "model %d type %d override %d textures %d\n", meshnumber, object_type, material_override, model->n_textures);
+				for (int t = 0; t < model->n_textures; t++)
+				{
+					int bm = ObjBitmaps[ObjBitmapPtrs[model->first_texture + t]].index;
+					char name[16]; piggy_get_bitmap_name(bm, name);
+					RT_Material *m = &g_rt_materials[bm];
+					fprintf(ml, "  tex %d bm %d %-12s %dx%d paged_out %d state %d next %d albedo %d emissive %d normal %d flags 0x%x glow %.2f metal %.2f rough %.2f\n",
+						t, bm, name, GameBitmaps[bm].bm_w, GameBitmaps[bm].bm_h, (GameBitmaps[bm].bm_flags & BM_FLAG_PAGED_OUT) ? 1 : 0,
+						m->texture_load_state, m->texture_load_state_next, RT_RESOURCE_HANDLE_VALID(m->albedo_texture),
+						RT_RESOURCE_HANDLE_VALID(m->emissive_texture), RT_RESOURCE_HANDLE_VALID(m->normal_texture),
+						m->flags, m->emissive_strength, m->metalness, m->roughness);
+				}
+				fclose(ml);
+			}
+		}
+	}
+
     // Get matrix from local position offset
     const vms_vector offset_vms = *pos;
     const RT_Vec3 offset_vec3 = RT_Vec3Fromvms_vector(&offset_vms);
@@ -1429,7 +1457,14 @@ void RT_DrawGLTFMasked(const RT_GLTFNode* node, RT_Mat4 transform, RT_Mat4 prev_
 	if (node->model)
 	{
 		RT_GLTFModel* model = node->model;
-		RT_RaytraceMeshMasked(model->handle, &transform, &prev_transform, instance_mask);
+		// The 3D cockpit carries the local light level in its colour (render.c; primary_ray.hlsli self-lights it).
+		RT_RenderMeshParams params = { 0 };
+		params.mesh_handle = model->handle;
+		params.transform = &transform;
+		params.prev_transform = &prev_transform;
+		params.color = (instance_mask & RT_RENDER_MASK_COCKPIT) ? g_rt_cockpit_light_color : 0xFFFFFFFF;
+		params.instance_mask = instance_mask;
+		RT_RaytraceMeshEx(&params);
 	}
 
 	for (size_t i = 0; i < node->children_count; i++)

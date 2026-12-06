@@ -511,6 +511,12 @@ namespace RT
 		// UI quad rendering
 		ID3D12PipelineState* tri_state;
 		ID3D12PipelineState* tri_state_srgb;
+		ID3D12PipelineState* tri_state_depth; // depth-tested variant (briefing robot)
+		bool tri_depth;
+		ID3D12Resource* ui_depth_target;      // screen-sized depth for tri_state_depth
+		D3D12_CPU_DESCRIPTOR_HANDLE ui_depth_dsv;
+		UINT64 ui_depth_w;
+		UINT ui_depth_h;
 		ID3D12RootSignature* tri_root_sig;
 
 		ID3D12Resource* tri_vertex_buffer;

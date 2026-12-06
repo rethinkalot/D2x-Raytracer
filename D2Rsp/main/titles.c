@@ -1181,35 +1181,80 @@ void init_spinning_robot(briefing *br) //(int x,int y,int w,int h)
 #ifdef RT_DX12
 // Briefing robot, the stock way: Descent's own model drawer (its faces in back-to-front order)
 // sends each face here as flat 2D triangles with its texture's base colour from the selected
-// pack. No ray tracing, no lighting or glow: crisp, like the robot in D1/D2 SLikeNet.
+// pack, shaded by its stock face light. No ray tracing: crisp, like the robot in D1/D2 SLikeNet.
 extern int Polyobj_draw_stock; // polyobj.c
 
-static RT_Vec3 briefing_robot_ndc(fix sx, fix sy)
+// g3_start_frame (dx12_start_frame) sets the raster viewport to the robot's canvas, so positions are
+// relative to that canvas (as in D1). z: depth for the depth-tested robot pass (nearer = larger, 0..1)
+extern g3s_point **g3_flat_points; // 3d/draw.c
+// faces drawn so far this frame: each later face is nudged a hair nearer, so on an exact tie (an eye
+// lying on its body face) the face Descent draws later wins, as in software Descent and OpenGL
+static int briefing_face_order = 0;
+// Fit to the box: Descent sizes the robot by its model radius, which doesn't match how big it looks (the Diamond
+// Claw came out small, the small spawn robots too big). Each robot is measured once over a full turn (measuring:
+// nothing is drawn, only the screen extent is recorded), then drawn scaled and centred to fill ~90% of the box.
+static int briefing_measuring;
+static float briefing_min_x, briefing_max_x, briefing_min_y, briefing_max_y;
+static float briefing_fit_scale = 1.0f, briefing_fit_cx, briefing_fit_cy;
+static int briefing_fit_robot = -1, briefing_fit_w, briefing_fit_h;
+extern fix draw_model_picture_zoom; // polyobj.c
+// a robot whose model radius is under this fraction of the typical (median) robot's is drawn smaller
+#define BRIEFING_SMALL_ROBOT 0.7f
+static float briefing_robot_relative_size(int model_num)
 {
-	float x = f2fl(sx) + grd_curcanv->cv_bitmap.bm_x;
-	float y = f2fl(sy) + grd_curcanv->cv_bitmap.bm_y;
-	return RT_Vec3Make(x / (float)grd_curscreen->sc_w * 2.0f - 1.0f, 1.0f - y / (float)grd_curscreen->sc_h * 2.0f, 0.0f);
+	static float median = 0.0f;
+	if (median <= 0.0f)
+	{
+		fix rads[MAX_ROBOT_TYPES];
+		int n = 0, i, j;
+		for (i = 0; i < N_robot_types && n < MAX_ROBOT_TYPES; i++)
+			if (Robot_info[i].model_num >= 0 && Polygon_models[Robot_info[i].model_num].rad > 0)
+				rads[n++] = Polygon_models[Robot_info[i].model_num].rad;
+		for (i = 1; i < n; i++) // insertion sort, ~70 entries
+			for (j = i; j > 0 && rads[j - 1] > rads[j]; j--)
+			{
+				fix t = rads[j]; rads[j] = rads[j - 1]; rads[j - 1] = t;
+			}
+		median = n ? f2fl(rads[n / 2]) : 1.0f;
+	}
+	return f2fl(Polygon_models[model_num].rad) / median;
+}
+static RT_Vec3 briefing_robot_ndc(fix sx, fix sy, fix z)
+{
+	float x = f2fl(sx), y = f2fl(sy), d = f2fl(z);
+	float zd = (d > 1.0f ? 1.0f / d : 1.0f) + briefing_face_order * 2e-6f;
+	float nx = x / (float)grd_curcanv->cv_bitmap.bm_w * 2.0f - 1.0f, ny = 1.0f - y / (float)grd_curcanv->cv_bitmap.bm_h * 2.0f;
+	if (briefing_measuring)
+	{
+		if (nx < briefing_min_x) briefing_min_x = nx;
+		if (nx > briefing_max_x) briefing_max_x = nx;
+		if (ny < briefing_min_y) briefing_min_y = ny;
+		if (ny > briefing_max_y) briefing_max_y = ny;
+	}
+	return RT_Vec3Make((nx - briefing_fit_cx) * briefing_fit_scale, (ny - briefing_fit_cy) * briefing_fit_scale, zd);
 }
 
-static void briefing_robot_fan(int nv, const RT_Vec3 *pos, const RT_Vec2 *uv, RT_Vec4 col, RT_ResourceHandle tex)
+static void briefing_robot_fan(int nv, const RT_Vec3 *pos, const RT_Vec2 *uv, const RT_Vec4 *col, RT_ResourceHandle tex, RT_ResourceHandle glow)
 {
 	RT_RasterTriVertex *v;
 	int i, j, n = 0;
 	if (nv < 3)
 		return;
-	v = RT_ArenaAllocArray(&g_thread_arena, (nv - 2) * 3, RT_RasterTriVertex);
-	for (i = 1; i < nv - 1; i++)
+	// the raster pipeline drops back-facing triangles (by winding); Descent has already chosen which
+	// faces to draw, so each triangle goes in both ways round and one of them always survives
+	v = RT_ArenaAllocArray(&g_thread_arena, (nv - 2) * 6, RT_RasterTriVertex);
+	for (i = 2; i < (nv - 1) * 2; i++)
 	{
-		const int k[3] = { 0, i, i + 1 };
+		const int a = i / 2, k[3] = { 0, (i & 1) ? a + 1 : a, (i & 1) ? a : a + 1 };
 		for (j = 0; j < 3; j++, n++)
 		{
 			v[n].pos = pos[k[j]];
 			v[n].uv = uv[k[j]];
-			v[n].color = col;
+			v[n].color = col[k[j]];
 			v[n].texture_index = 0;
 		}
 	}
-	RT_RasterTriangles(&(RT_RasterTrianglesParams){ .texture_handle = tex, .vertices = v, .num_vertices = (uint32_t)n }, 1);
+	RT_RasterTriangles(&(RT_RasterTrianglesParams){ .texture_handle = tex, .vertices = v, .num_vertices = (uint32_t)n, .emissive_handle = glow }, 1);
 }
 
 // textured face: the pack's base colour (or the game's own texture when the pack has none)
@@ -1217,22 +1262,40 @@ static void briefing_robot_tmap(grs_bitmap *bm, int nv, g3s_point **vl)
 {
 	RT_Vec3 pos[MAX_POINTS_IN_POLY];
 	RT_Vec2 uv[MAX_POINTS_IN_POLY];
-	RT_ResourceHandle tex = RT_RESOURCE_HANDLE_NULL;
-	RT_Vec4 col = RT_Vec4Make(1.0f, 1.0f, 1.0f, 1.0f);
+	RT_ResourceHandle tex = RT_RESOURCE_HANDLE_NULL, glow = RT_RESOURCE_HANDLE_NULL;
+	RT_Vec4 col[MAX_POINTS_IN_POLY];
+	float tint = 1.0f;
 	int i, idx = bm ? (int)(bm - GameBitmaps) : -1;
 
 	if (nv > MAX_POINTS_IN_POLY)
 		nv = MAX_POINTS_IN_POLY;
 	if (idx >= 0 && idx < RT_MAX_TEXTURES && RT_RESOURCE_HANDLE_VALID(g_rt_materials[idx].albedo_texture))
+	{
 		tex = g_rt_materials[idx].albedo_texture;
+		// eyes and lights: their glow colour shows where it is brighter than the lit texture (no halo/bloom)
+		glow = g_rt_materials[idx].emissive_texture;
+	}
 	else
-		col = RT_Vec4Make(0.5f, 0.5f, 0.5f, 1.0f); // not loaded: plain grey rather than white
+		tint = 0.5f; // not loaded: plain grey rather than white
 	for (i = 0; i < nv; i++)
 	{
-		pos[i] = briefing_robot_ndc(vl[i]->p3_sx, vl[i]->p3_sy);
+		pos[i] = briefing_robot_ndc(vl[i]->p3_sx, vl[i]->p3_sy, vl[i]->p3_z);
 		uv[i] = RT_Vec2Make(f2fl(vl[i]->p3_u), f2fl(vl[i]->p3_v));
+		{
+			// the face light Descent gives it (25%..100% by its angle to the viewer), lifted to ~45%..100%
+			// so dark/silver parts stay readable on the black briefing window
+			float l = f2fl(vl[i]->p3_l);
+			l = l < 0.0f ? 0.0f : l > 1.0f ? 1.0f : l;
+			l = (0.27f + 0.73f * l) * 1.5f; // +50 % (RETHINK, as D1); the shader clamps at full white
+			// alpha 2: the pack texture is stored as sRGB, so the shader writes it back as sRGB
+			// (true colours, like OpenGL/SLikeNet); 1 = the plain grey stand-in
+			col[i] = RT_Vec4Make(l * tint, l * tint, l * tint, RT_RESOURCE_HANDLE_VALID(tex) ? 2.0f : 1.0f);
+		}
 	}
-	briefing_robot_fan(nv, pos, uv, col, tex);
+	if (briefing_measuring)
+		return;
+	briefing_robot_fan(nv, pos, uv, col, tex, glow);
+	briefing_face_order++;
 }
 
 // flat-coloured face: its palette colour
@@ -1241,16 +1304,21 @@ static void briefing_robot_flat(int nv, int *vl)
 	RT_Vec3 pos[MAX_POINTS_IN_POLY];
 	RT_Vec2 uv[MAX_POINTS_IN_POLY];
 	int i, c = grd_curcanv->cv_color & 0xff;
-	RT_Vec4 col = RT_Vec4Make(gr_palette[c * 3] / 63.0f, gr_palette[c * 3 + 1] / 63.0f, gr_palette[c * 3 + 2] / 63.0f, 1.0f);
+	RT_Vec4 c4 = RT_Vec4Make(gr_palette[c * 3] / 63.0f, gr_palette[c * 3 + 1] / 63.0f, gr_palette[c * 3 + 2] / 63.0f, 1.0f);
+	RT_Vec4 col[MAX_POINTS_IN_POLY];
 
 	if (nv > MAX_POINTS_IN_POLY)
 		nv = MAX_POINTS_IN_POLY;
 	for (i = 0; i < nv; i++)
 	{
-		pos[i] = briefing_robot_ndc(vl[i * 2], vl[i * 2 + 1]);
+		pos[i] = briefing_robot_ndc(vl[i * 2], vl[i * 2 + 1], g3_flat_points ? g3_flat_points[i]->p3_z : 0);
 		uv[i] = RT_Vec2Make(0.0f, 0.0f);
+		col[i] = c4;
 	}
-	briefing_robot_fan(nv, pos, uv, col, RT_RESOURCE_HANDLE_NULL);
+	if (briefing_measuring)
+		return;
+	briefing_robot_fan(nv, pos, uv, col, RT_RESOURCE_HANDLE_NULL, RT_RESOURCE_HANDLE_NULL);
+	briefing_face_order++;
 }
 #endif
 
@@ -1266,6 +1334,50 @@ void show_spinning_robot_frame(briefing *br, int robot_num)
 		grd_curcanv = br->robot_canv;
 		Assert(Robot_info[robot_num].model_num != -1);
 #ifdef RT_DX12
+		if (robot_num != briefing_fit_robot || briefing_fit_w != grd_curcanv->cv_bitmap.bm_w || briefing_fit_h != grd_curcanv->cv_bitmap.bm_h)
+		{
+			// measure this robot once: its screen extent over a full turn (16 headings), nothing drawn
+			vms_angvec a = { 0, 0, 0 };
+			int k;
+			float w, h;
+			briefing_fit_robot = robot_num;
+			briefing_fit_w = grd_curcanv->cv_bitmap.bm_w;
+			briefing_fit_h = grd_curcanv->cv_bitmap.bm_h;
+			briefing_min_x = briefing_min_y = 1e9f;
+			briefing_max_x = briefing_max_y = -1e9f;
+			briefing_fit_scale = 1.0f;
+			briefing_fit_cx = briefing_fit_cy = 0.0f;
+			briefing_measuring = 1;
+			Polyobj_draw_stock = 1;
+			draw_model_picture_zoom = 0x9000 * 4; // zoomed out 4x, so nothing is clipped at the box edge
+			g3_set_special_render(briefing_robot_tmap, briefing_robot_flat, NULL);
+			for (k = 0; k < 16; k++)
+			{
+				a.h = (fixang)(k * 4096);
+				draw_model_picture(Robot_info[robot_num].model_num, &a);
+			}
+			g3_set_special_render(NULL, NULL, NULL);
+			draw_model_picture_zoom = 0x9000;
+			Polyobj_draw_stock = 0;
+			briefing_measuring = 0;
+			// back to the normal zoom: screen offsets from the centre scale with 1/zoom
+			briefing_min_x *= 4.0f; briefing_max_x *= 4.0f; briefing_min_y *= 4.0f; briefing_max_y *= 4.0f;
+			w = briefing_max_x - briefing_min_x;
+			h = briefing_max_y - briefing_min_y;
+			if (w > 0.01f && h > 0.01f)
+			{
+				// most robots fill ~90 % of the box; the small ones (radius well under the typical robot's) stay
+				// smaller, in proportion to their size
+				float rel = briefing_robot_relative_size(Robot_info[robot_num].model_num);
+				float fill = 1.8f * (rel < BRIEFING_SMALL_ROBOT ? max(rel / BRIEFING_SMALL_ROBOT, 0.5f) : 1.0f);
+				briefing_fit_scale = min(fill / w, fill / h);
+				briefing_fit_cx = (briefing_min_x + briefing_max_x) * 0.5f;
+				briefing_fit_cy = (briefing_min_y + briefing_max_y) * 0.5f;
+			}
+		}
+		RT_RasterRender();           // the briefing text etc. first, without depth
+		RT_RasterSetDepthTest(true); // the robot: depth-tested like OpenGL, so arms can't poke through the body
+		briefing_face_order = 0;
 		Polyobj_draw_stock = 1;
 		g3_set_special_render(briefing_robot_tmap, briefing_robot_flat, NULL);
 #endif
@@ -1273,6 +1385,8 @@ void show_spinning_robot_frame(briefing *br, int robot_num)
 #ifdef RT_DX12
 		g3_set_special_render(NULL, NULL, NULL);
 		Polyobj_draw_stock = 0;
+		RT_RasterRender();
+		RT_RasterSetDepthTest(false);
 #endif
 		grd_curcanv = curcanv_save;
 	}

@@ -378,7 +378,23 @@ void GetHitGeometryFromRay(RayDesc ray,
             OUT.albedo *= color_mod.rgb;
             OUT.emissive *= color_mod.rgb;
             OUT.emissive *= emissive_factor;
-            OUT.emissive *= GlowScale(hit_material);
+            // 3D cockpit (RETHINK 2026-12-06, like D1 OpenGL's): lit by the scene like everything else (3D shading,
+            // normal maps, shots/flares/explosions), plus: its own glow (gauges, HUD, monitor views) always full, never
+            // dimmer than a minimum, the invulnerability bubble's navy light and the cloak's shimmer (game: render.c).
+            const bool cockpit_surface = (OUT.instance_data.instance_mask & RT_RENDER_MASK_COCKPIT) != 0;
+            OUT.emissive *= cockpit_surface ? 1.0 : GlowScale(hit_material);
+            if (cockpit_surface)
+            {
+                float3 cockpit_light = g_global_cb.cockpit_floor * tweak.cockpit_brightness +
+                    float3(g_global_cb.cockpit_glow_r, g_global_cb.cockpit_glow_g, g_global_cb.cockpit_glow_b);
+                OUT.emissive += OUT.albedo * cockpit_light;
+                if (g_global_cb.cockpit_cloak > 0.0)
+                {
+                    float shimmer = 0.5 + 0.5 * sin(g_global_cb.cockpit_time * 3.0 + (uv.x + uv.y) * 14.0);
+                    OUT.emissive += float3(g_global_cb.cockpit_cloak_r, g_global_cb.cockpit_cloak_g, g_global_cb.cockpit_cloak_b) *
+                        g_global_cb.cockpit_cloak * (0.10 + 0.25 * shimmer);
+                }
+            }
 
             // Soft wall overlay: blend it over the wall texture by its alpha (see g_hit_overlay_alpha)
             if (g_hit_overlay_alpha < 1.0 && g_hit_base_material != 0xFFFFFFFF && g_hit_base_material != OUT.material_index)

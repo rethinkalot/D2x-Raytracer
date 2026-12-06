@@ -60,6 +60,9 @@ RT_API RT_MaterialPaths g_rt_material_paths_default[RT_MAX_TEXTURES];
 #define RT_TEXTURE_PACK_NAME_MAX 64
 struct RT_Arena;
 RT_API char *RT_TexturePath(struct RT_Arena *arena, const char *rel); // pack file if the pack has it, else Original
+RT_API void RT_MaterialThumbnailsFrame(void);                         // material editor: start of its frame
+RT_API RT_ResourceHandle RT_GetMaterialThumbnail(uint16_t bm_index, bool load); // basecolor to show for it
+RT_API void RT_ClearMaterialThumbnails(void);
 RT_API const char *RT_GetTexturePack(void);                         // "" = Original only
 RT_API int  RT_ListTexturePacks(char names[][RT_TEXTURE_PACK_NAME_MAX], int max); // sorted folder names
 RT_API void RT_SetTexturePack(const char *name);                    // NULL/"" = Original only; reloads materials

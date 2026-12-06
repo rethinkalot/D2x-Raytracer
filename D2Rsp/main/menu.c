@@ -2174,8 +2174,8 @@ static int gr_read_profile_map(char packs[][GR_NAME_MAX], char profiles[][GR_NAM
 // The profile each shipped pack starts with until you pick another one for it.
 static const char *const gr_default_pack_profiles[][2] =
 {
-	{ "Rethink", "RTXRETHINK.vars" },
-	{ "DMAX",    "RTXDMAX.vars" },
+	{ "RTX-X",    "RTX-X.vars" },
+	{ "Original", "RTX-X.vars" },
 };
 
 static int gr_profile_exists(const char *profile)
@@ -2438,6 +2438,7 @@ void RT_ApplyPilotRenderSettings(void)
 		if (PlayerCfg.RTTexturePack[0])
 			snprintf(GameCfg.TexturePack, sizeof(GameCfg.TexturePack), "%s", PlayerCfg.RTTexturePack);
 	}
+	config_fix_rt_pack_profile(); // a pilot saved with a pack that is gone -> RTX-X
 	pack_changed = d_stricmp(old_pack, gr_texture_pack_key()) != 0;
 	profile_changed = PlayerCfg.RTRenderProfile[0] && gr_profile_exists(PlayerCfg.RTRenderProfile) &&
 		d_stricmp(PlayerCfg.RTRenderProfile, GameCfg.RenderProfile);
@@ -2570,10 +2571,12 @@ static float *rt_pilot_field(const char *key)
 static void rt_pilot_neutral(void)
 {
 	RT_RendererIO *io = RT_GetRendererIO();
-	io->pilot_bloom = io->pilot_sharpen = io->pilot_vignette = io->pilot_specular = io->pilot_roughness = 1.0f;
-	io->pilot_exposure = io->pilot_gamma = 0.0f;
-	io->pilot_surface_glow = 0.15f; // as authored
-	io->pilot_light_glow = io->pilot_effect_glow = 1.0f;
+	// Shipped defaults = RETHINK's own slider settings (diablo-RTX-X.rtpilot, 2026-12-06), so a new pilot sees his look.
+	io->pilot_bloom = 1.0f; io->pilot_sharpen = 1.0f; io->pilot_vignette = 0.0f;
+	io->pilot_specular = 1.0f; io->pilot_roughness = 1.0f;
+	io->pilot_exposure = -0.4f; io->pilot_gamma = 0.55f;
+	io->pilot_surface_glow = 0.747f;
+	io->pilot_light_glow = 1.0f; io->pilot_effect_glow = 1.0f;
 	io->pilot_set = true;
 }
 
@@ -2727,6 +2730,7 @@ static void rt_show_fsr_mode(newmenu_item *items, int show)
 // Raytracing Options state while the menu is open.
 static int rt_menu_nitems;
 static int start_values[48];
+static int applied_values[48], rt_fsr_mode_applied; // what the renderer was last given (going back to the start value must apply too)
 static int opt_ignore_materials, opt_raytracing, opt_pbr, opt_flash_mul, opt_retrace_rays;
 static int opt_soft_transparency, opt_lights_shadows, opt_projectile_shadows;
 static int rt_opt_reset = -1, rt_reset_requested;
@@ -2739,7 +2743,7 @@ static void rt_menu_apply(newmenu_item *m)
 	int k;
 
 #define RT_WRITE_CHECK(opt, key) \
-	if (m[opt].value != start_values[opt]) RT_ConfigWriteInt(config, RT_StringLiteral(key), m[opt].value);
+	if (m[opt].value != applied_values[opt]) RT_ConfigWriteInt(config, RT_StringLiteral(key), m[opt].value);
 	RT_WRITE_CHECK(opt_ignore_materials, "override_materials");
 	RT_WRITE_CHECK(opt_retrace_rays, "retrace_rays");
 	RT_WRITE_CHECK(opt_raytracing, "enable_pathtracing");
@@ -2750,15 +2754,15 @@ static void rt_menu_apply(newmenu_item *m)
 	RT_WRITE_CHECK(opt_projectile_shadows, "projectiles_cast_shadows");
 #undef RT_WRITE_CHECK
 	for (k = 0; k < 3; k++)
-		if (m[rt_opt_render_mode + k].value && !start_values[rt_opt_render_mode + k])
+		if (m[rt_opt_render_mode + k].value && !applied_values[rt_opt_render_mode + k])
 			RT_ConfigWriteInt(config, RT_StringLiteral("upscaling_aa_mode"), k);
-	if (rt_fsr_mode_pending != rt_fsr_mode_start)
+	if (rt_fsr_mode_pending != rt_fsr_mode_applied)
 		RT_ConfigWriteInt(config, RT_StringLiteral("amd_fsr2_mode"), rt_fsr_mode_values[rt_fsr_mode_pending]);
 
 	for (k = 0; k < RT_S_COUNT; k++)
 	{
 		RT_MenuSlider *s = &rt_sliders[k];
-		if (m[s->opt].value != s->start)
+		if (m[s->opt].value != applied_values[s->opt])
 		{
 			float v = rt_slider_value(s, m[s->opt].value);
 			rt_slider_set(s, v);
@@ -2766,6 +2770,9 @@ static void rt_menu_apply(newmenu_item *m)
 		}
 	}
 
+	for (k = 0; k < rt_menu_nitems && k < 48; k++)
+		applied_values[k] = m[k].value;
+	rt_fsr_mode_applied = rt_fsr_mode_pending;
 
 	config->last_modified_time = RT_GetHighResTime().value; // renderer picks the changes up next frame
 }
@@ -2849,7 +2856,7 @@ void raytrace_config()
 	for (k = 0; k < 6; k++)
 		if (rt_fsr_mode_values[k] == fsr_mode)
 			rt_fsr_mode_pending = k;
-	rt_fsr_mode_start = rt_fsr_mode_pending;
+	rt_fsr_mode_start = rt_fsr_mode_applied = rt_fsr_mode_pending;
 	rt_fsr_sharpness = 0.0f;
 	rt_fsr_sharpness_changed = 0;
 	RT_ConfigReadFloat(config, RT_StringLiteral("amd_fsr2_sharpness"), &rt_fsr_sharpness);
@@ -2917,7 +2924,7 @@ void raytrace_config()
 
 	RT_ASSERT(nitems <= RT_ARRAY_COUNT(m));
 	for (k = 0; k < nitems; k++)
-		start_values[k] = m[k].value;
+		start_values[k] = applied_values[k] = m[k].value;
 	rt_menu_nitems = nitems;
 
 	rt_reset_requested = 0;

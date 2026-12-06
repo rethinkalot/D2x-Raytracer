@@ -959,15 +959,11 @@ void OpenVRPrototype::Init() {
     levelTest=HasArgument(L"-openvr-leveltest");
     const bool vrRequested=HasArgument(L"-openvr");
     {
-        // "Dmax 12 <exe name>": D1x-RayTracer3 / D2x-RayTracer3 (this renderer is shared by both games)
-        char exe[MAX_PATH]="", title[MAX_PATH+32];
-        GetModuleFileNameA(NULL,exe,MAX_PATH);
-        const char* base=strrchr(exe,'\\'); base=base ? base+1 : exe;
-        char name[MAX_PATH]; snprintf(name,sizeof(name),"%s",base);
-        char* dot=strrchr(name,'.'); if(dot && !_stricmp(dot,".exe")) *dot=0;
-        if(!name[0]) snprintf(name,sizeof(name),"DXX-RayTracer");
-        snprintf(title,sizeof(title),vrRequested ? "Dmax 12 %s VR" : "Dmax 12 %s",name);
-        SetWindowTextA(g_d3d.hWnd,title);
+        // the window keeps the game's own title (DESCENT_VERSION, e.g. "D1x-RayTracer SLikeNet 1.2");
+        // VR mode adds " VR"
+        char title[512]="";
+        GetWindowTextA(g_d3d.hWnd,title,(int)sizeof(title)-4);
+        if(vrRequested && title[0] && !strstr(title," VR")) { strcat(title," VR"); SetWindowTextA(g_d3d.hWnd,title); }
     }
     if(!vrRequested && !selfTest) {
         Log("DMAX 12: desktop mode; add -OpenVR to enable optimized VR.");

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:   # Actions tab > Zip notify > Run workflow: post again without new zips
   push:
     branches: [D2x-Pairity-WorkBranch]
-    paths: ['download/D2x-Redux-Slikenet-GL.zip', 'download/D2x-Raytracer-Slikenet.zip']
+    paths: ['download/D2x-Redux-GL-SLikeNet1.2.zip', 'download/D2x-RayTracer-SLikeNet1.2.zip']
 jobs:
   notify:
     runs-on: ubuntu-latest
@@ -13,8 +13,8 @@ jobs:
           fetch-depth: 0
       - env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK || vars.DISCORD_WEBHOOK }}
-          GL_URL: https://github.com/${{ github.repository }}/raw/${{ github.ref_name }}/download/D2x-Redux-Slikenet-GL.zip
-          RT_URL: https://github.com/${{ github.repository }}/raw/${{ github.ref_name }}/download/D2x-Raytracer-Slikenet.zip
+          GL_URL: https://github.com/${{ github.repository }}/raw/${{ github.ref_name }}/download/D2x-Redux-GL-SLikeNet1.2.zip
+          RT_URL: https://github.com/${{ github.repository }}/raw/${{ github.ref_name }}/download/D2x-RayTracer-SLikeNet1.2.zip
         run: |
           if [ -z "$WEBHOOK" ]; then echo "::error::DISCORD_WEBHOOK is not set (Settings > Secrets and variables > Actions > Repository secrets)"; exit 1; fi
           # The D2x release post (SLikeNet GL + Raytracer zips), like D2x-Slikenet's: .github/zip-notes.py

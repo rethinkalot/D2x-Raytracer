@@ -1,2 +1,4 @@
-roughness = 0.320000
+emissive_strength = 5.500000
+roughness = 1.000000
 metalness = 1.000000
+emissive_color = 0.446608, 0.446563, 0.446563

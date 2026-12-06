@@ -796,6 +796,9 @@ void init_polygon_models()
 //more-or-less fill the canvas.  Note that this routine actually renders
 //into an off-screen canvas that it creates, then copies to the current
 //canvas.
+// view zoom of draw_model_picture (stock 0x9000); the briefing raises it to measure a robot zoomed out (titles.c)
+fix draw_model_picture_zoom = 0x9000;
+
 void draw_model_picture(int mn,vms_angvec *orient_angles)
 {
 	vms_vector	temp_pos=ZERO_VECTOR;
@@ -806,7 +809,7 @@ void draw_model_picture(int mn,vms_angvec *orient_angles)
 
 	gr_clear_canvas( BM_XRGB(0,0,0) );
 	g3_start_frame();
-	g3_set_view_matrix(&temp_pos,&temp_orient,0x9000);
+	g3_set_view_matrix(&temp_pos,&temp_orient,draw_model_picture_zoom);
 
 #ifndef RT_DX12
 	if (Polygon_models[mn].rad != 0)

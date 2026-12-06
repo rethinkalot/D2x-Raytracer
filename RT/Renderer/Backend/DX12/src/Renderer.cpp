@@ -469,6 +469,10 @@ void RT_RasterRender()
 	RenderBackend::RasterRender();
 }
 
+void RT_RasterSetDepthTest(bool enable)
+{
+	RenderBackend::RasterSetDepthTest(enable);
+}
 RT_API void RT_RenderImGuiTexture(RT_ResourceHandle texture_handle, float width, float height)
 {
 	RenderBackend::RenderImGuiTexture(texture_handle, width, height);
@@ -492,6 +496,11 @@ bool RT_GetRetraceRays()
 void RT_Flush()
 {
 	RenderBackend::Flush();
+}
+
+void RT_FlushReleases(void)
+{
+	RenderBackend::FlushReleases();
 }
 
 void RT_WaitForSharedSceneData(void)

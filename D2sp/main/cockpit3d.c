@@ -700,7 +700,7 @@ static const char *c3d_fs_src =
 	/* the view drawn so far, small and blurred: what the cockpit reflects, and the colour of the room */
 	"uniform sampler2D u_env;\n"
 	"uniform int u_has_env;\n"
-	/* cloaked: 0 = solid, 1 = see-through (35%) with a shimmer; u_time in seconds */
+	/* cloaked: 0 = solid, 1 = see-through (hull 50%, screens 70%) with a shimmer; u_time in seconds */
 	"uniform float u_cloak, u_time;\n"
 	"uniform vec3 u_cloak_col;\n"
 	"uniform vec3 u_bubble;\n"   /* your invulnerability bubble's light round the cockpit (0 = none) */   /* the cloak pickup's colour, brightest channel 1 */
@@ -711,7 +711,9 @@ static const char *c3d_fs_src =
 	"	if (u_screen != 0) {\n"
 	"		// HUD texture is rendered upside down relative to glTF UVs\n"
 	"		vec3 h = texture(u_hud, vec2(v_uv.x, 1.0 - v_uv.y)).rgb * u_hud_gain;\n"
-	"		gx_FragColor = vec4(h, 1.0);\n"
+	"		/* cloaked: the screens fade with the hull, but less (70%) so the gauges stay readable */\n"
+	"		h = mix(h, h * (0.6 + 0.6 * u_cloak_col), 0.25 * u_cloak);\n"
+	"		gx_FragColor = vec4(h, mix(1.0, 0.70, u_cloak));\n"
 	"		return;\n"
 	"	}\n"
 	"	vec4 base = u_color;\n"
@@ -774,7 +776,7 @@ static const char *c3d_fs_src =
 	"		float sp = pow(max(dot(N, normalize(Ld + V)), 0.0), shin) * (shin + 8.0) / 25.1327;\n"
 	"		col += u_lc[i].rgb * (k * nl) * (diff + F0 * (sp + 0.35));\n"
 	"	}\n"
-	/* Cloaked: the hull turns to glass. 35% visible, more toward the edges that face
+	/* Cloaked: the hull turns to glass. 50% visible, more toward the edges that face
 	   sideways (so its shape still reads), tinted cool, with ripples of light running
 	   across it. The ripples follow the view direction, so they don't depend on the
 	   model's size. */
@@ -805,7 +807,7 @@ static const char *c3d_fs_src =
 	"		float rip = pow(clamp(0.5 + 0.25 * (w1 + w2), 0.0, 1.0), 3.0);\n"
 	"		col = mix(col, col * (0.6 + 0.6 * u_cloak_col), 0.5 * u_cloak);\n"
 	"		col += u_cloak_col * (0.04 + 0.35 * fres + 0.30 * rip * (0.3 + fres)) * u_cloak;\n"
-	"		alpha = clamp(mix(1.0, 0.35, u_cloak) + 0.25 * fres * u_cloak, 0.0, 1.0);\n"
+	"		alpha = clamp(mix(1.0, 0.50, u_cloak) + 0.25 * fres * u_cloak, 0.0, 1.0);\n"
 	"	}\n"
 	"	gx_FragColor = vec4(col, alpha);\n"
 	"}\n";
