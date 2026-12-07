@@ -8,10 +8,24 @@
 
 | Build | Zip | What's in it |
 |---|---|---|
-| D2X Raytracer SLikeNet | [D2x-Raytracer-Slikenet.zip](download/D2x-Raytracer-Slikenet.zip) | `D2x-Raytracer-Slikenet.exe`, its DLLs, `assets/` (shaders, render presets, splash, cockpit, the original texture set) and `lights/` |
-| D2X-Redux SLikeNet GL | [D2x-Redux-Slikenet-GL.zip](download/D2x-Redux-Slikenet-GL.zip) | `D2x-Redux-Slikenet-GL.exe` and its DLLs |
+| D2X Raytracer SLikeNet | [D2x-RayTracer-SLikeNet1.2.zip](download/D2x-RayTracer-SLikeNet1.2.zip) | `D2x-RayTracer-Slikenet1.2.exe`, its DLLs, `assets/` (shaders, the RTX-X render profile, splash, the 3D cockpit, the original texture set's settings) and `lights/` |
+| D2X-Redux SLikeNet GL | [D2x-Redux-GL-SLikeNet1.2.zip](download/D2x-Redux-GL-SLikeNet1.2.zip) | `D2x-Redux-GL-SLikeNet1.2.exe`, its DLLs and DMAX's 3D cockpit (`assets/`, `cockpit_3d.cfg`) |
 
 Unzip into your Descent 2 game folder (the game's own HOG/PIG/HAM files are needed). Both builds join each other's games. The RTX-X HD texture pack and the HD menu/font DXAs are separate downloads; the raytracer runs on the original texture set without them.
+
+## About
+
+Two Descent 2 builds side by side, and they can play in the same match:
+- D2x-Raytracer with SLikeNet: Descent 2 running on a real-time DirectX 12 path tracer, with soft shadows, path-traced global illumination, bloom, TAA and physically based materials, on D2X-Redux SLikeNet game code with DMAX's RayTracer hooks. Full RTX assets not included.
+- D2x-Redux-GL with SLikeNet: the fast, competitive OpenGL build with SLikeNet networking, observers, demos, OBS support, and DMAX's VR and 3D cockpit. One pilot can fly path-traced and the other classic OpenGL, in the same game. Game data not included.
+
+**Update news (build 1.2, Dec 6):**
+- Raytracer: one RTX-X pack and profile, RETHINK's tuned look and lighting as stock, stock D2 reticle, salad 3D cockpit lit by the scene with invulnerability glow and cloak see-through, SLikeNet shield effects.
+- Raytracer fixes: free camera, briefing robots, pack-switch memory, material editor values.
+- OpenGL: walls with signs or lamps no longer darker than plain walls, cloaked 3D cockpit, VR spawn bubble, -vrlights / -vrglow.
+- Both: single-player Change Map in the Esc menu.
+
+---
 
 ## 🆕 Latest (Dec 6, build 1.2)
 
