@@ -17,7 +17,7 @@ Unzip into your Descent 2 game folder (the game's own HOG/PIG/HAM files are need
 
 Menu and window text: "D2x-RayTracer SLikeNet 1.2" and "D2x-Redux-GL SLikeNet 1.2". Exes: `D2x-RayTracer-Slikenet1.2.exe` and `D2x-Redux-GL-SLikeNet1.2.exe`.
 
-- **One pack, one profile: RTX-X.** RTXRethink became RTX-X and RTXDmax was retired. A fresh install starts on RTX-X, and old pack and profile names fall back to it automatically.
+- **One pack, one profile: RTX-X.** A fresh install starts on RTX-X, and old pack and profile names fall back to it automatically.
 - **RETHINK's look ships as stock.** The RTX-X profile is RETHINK's tuned render settings, and new pilots start with RETHINK's Raytracing Options. Every texture got the lighting values RETHINK tuned for D1 (D2-only textures take their family's values). Walls and doors never glow or act as lights.
 - **The pack stands on its own:** every RTX-X material holds all its values, so nothing from the Original files can change the pack's look.
 - **Normal reticle:** the reduced reticle art was taken out, so the raytracer draws the stock D2 reticle.
@@ -30,13 +30,13 @@ Menu and window text: "D2x-RayTracer SLikeNet 1.2" and "D2x-Redux-GL SLikeNet 1.
 - **Pack switching** frees the old pack before loading the new one, so two packs are never in video memory together.
 - **HD art:** RETHINK's new misc069 monitor frame and the D2 signs set.
 - **Change Map in single player:** the Esc menu can jump to any mission and level (all four builds).
-- **SLikeNet GL (DMAX 4.0.1):** cloaked 3D cockpit 50 % hull / 70 % screens, VR spawn bubble across the whole view, and `-vrlights` / `-vrglow`.
+- **SLikeNet GL:** walls with signs, lamps or switches on them are no longer darker than the plain walls next to them; cloaked 3D cockpit 50 % hull / 70 % screens; VR spawn bubble across the whole view; `-vrlights` / `-vrglow`.
 
 ## Earlier (Dec 3, test build 0.4.0)
 
 All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the same build number at the bottom of the main menu: "D2X Raytracer … SLikeNet 0.4.0" and "D2X-Redux … SLikeNet GL 0.4.0".
 
-- **OpenGL effects (SLikeNet GL, DMAX's Update 12):** HDR, bloom, per-pixel dynamic light, glowing shots and explosions, the "Enhanced Lighting Effects" switch (also a host option), "Reduced Shield Flash", a spawn-in flash with the shield bubble forming, and DMAX's newer 3D cockpit model. SSAO was dropped.
+- **OpenGL effects (SLikeNet GL):** HDR, bloom, per-pixel dynamic light, glowing shots and explosions, the "Enhanced Lighting Effects" switch (also a host option), "Reduced Shield Flash", a spawn-in flash with the shield bubble forming, and DMAX's newer 3D cockpit model. SSAO was dropped.
 - **Stock weapon lights:** RETHINK's tuned `weapon_fx` values are built in (homing missiles light the walls light blue, explosions dark orange). A `weapon_fx.cfg` in the game folder still overrides them and is re-read while the game runs. Missiles never go darker than 45%, so they stay visible without glowing.
 - **Shield bubbles:** the bubble is now the ship's real hit sphere. With "Only Show Confirmed Hit Sparks" on, another pilot's bubble only ripples when their game confirms the hit, so lag no longer makes it flash without damage.
 - **Host option: Allow Enhanced Turning** plus a "Max Turn Limit" slider (16 = uncapped). Off = classic turn caps for everyone; on = each pilot's own Enhanced Turn Limits, never above the slider. A host without the option allows everything, as before.
@@ -53,7 +53,7 @@ All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the sam
 - **HD menus ship with the source:**
   - `D2Rsp/Data/*.dxa`: XD1D2_HUD, scoresb, and XHDMENUS with the HD fonts and titles. `build.bat` copies them into the game's `Data`.
   - The title and menu are the 2560x1440 descentb/menub PNGs. The old ones are kept as `*-a.png`.
-- **Texture packs** (RTXRethink, RTXDmax; now the single RTX-X pack) aren't in git. They ship separately.
+- **Texture packs** (now the single RTX-X pack) aren't in git. They ship separately.
   - Pack fixes: HD reticle, HD versions where they existed, low-res leftovers upscaled, HD glow maps for signs (borders stay visible), robots no longer glow (lamps only plus a faint self-light), and the door13 pink fixed.
 - **Twin repo:** [D1x-Raytracer](https://github.com/rethinkalot/D1x-Raytracer) is the same setup for Descent 1.
 
@@ -124,13 +124,13 @@ All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the sam
 ## 📜 Full update history
 
 ### 2026-12-06: Build 1.2
-- **RTX-X:** one texture pack and one render profile; old names fall back. RTXDmax and the other profiles were retired.
+- **RTX-X:** one texture pack and one render profile; old names fall back.
 - **RETHINK's settings and materials ship as stock;** D1's tuned lighting values carried over to D2; the RTX-X pack no longer depends on the Original materials.
 - **Stock reticle** instead of the reduced art.
 - **3D cockpit:** SLikeNet's salad cockpit with scene lighting, invulnerability glow and cloak see-through. **SLikeNet shield effects.**
 - **Fixes:** free camera, briefing robots (fit, order, faces, palette), pack-switch memory, material editor values, Raytracing Options revert.
 - **All four builds:** single-player Change Map, new version text "… SLikeNet 1.2", new exe names.
-- **D2sp:** DMAX's 4.0.1 patches (cockpit cloak, VR bubble, `-vrlights` / `-vrglow`).
+- **D2 SLikeNet GL:** overlay walls no longer darker, cloaked 3D cockpit, VR spawn bubble, `-vrlights` / `-vrglow`.
 
 ### 2026-11-27: Parity branch (this branch)
 - **Parity setup.** Copies of both games side by side: the raytracer updated to **DMAX 12** (RT renderer + game code, plus the D2s merge files it was missing) in `D2Rsp/`, and Redux SLikeNet in `D2sp/`.
