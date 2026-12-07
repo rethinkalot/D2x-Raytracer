@@ -26,6 +26,7 @@
 
 int ogl_fx_face_lit;
 float ogl_fx_face_emissive;
+float ogl_fx_face_emissive_base; /* overlay faces: the base texture's own glow (ogl_fx_face_emissive is the overlay's) */
 float ogl_fx_face_tint[3] = { 1.0f, 1.0f, 1.0f };
 float ogl_fx_face_core[4];
 float ogl_fx_face_shot[3];
@@ -742,7 +743,7 @@ void ogl_fx_face_attrib(int lit)
 	else
 	{
 		glVertexAttrib4f(OGL_FX_ATTR_CTL, lit && fx_ppl_on ? 1.0f : 0.0f, fx_hdr_on ? ogl_fx_face_emissive : 0.0f,
-			lit && fx_ppl_on && fx_face_bump ? 1.0f : 0.0f, 0.0f);
+			lit && fx_ppl_on && fx_face_bump ? 1.0f : 0.0f, fx_hdr_on ? ogl_fx_face_emissive_base : 0.0f);
 		glVertexAttrib3f(OGL_FX_ATTR_TINT, ogl_fx_face_tint[0], ogl_fx_face_tint[1], ogl_fx_face_tint[2]);
 		glVertexAttrib4f(OGL_FX_ATTR_CORE, ogl_fx_face_core[0], ogl_fx_face_core[1], ogl_fx_face_core[2], ogl_fx_face_core[3]);
 		glVertexAttrib3f(OGL_FX_ATTR_SHOT, ogl_fx_face_shot[0], ogl_fx_face_shot[1], ogl_fx_face_shot[2]);

@@ -48,6 +48,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "newmenu.h"
 #include "u_mem.h"
 #include "piggy.h"
+#include "strutil.h"
 #include "timer.h"
 #include "effects.h"
 #include "playsave.h"
@@ -271,6 +272,21 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 	}
 
 #ifdef OGL
+	// "empty" is an invisible overlay (levels like Wrath use it). Draw those faces as plain walls: through the
+	// two-texture path they came out darker than the same wall next to them (RETHINK 2026-12-06).
+	if (tmap2) {
+		static signed char overlay_empty[MAX_TEXTURES]; // 0 = not checked, 1 = empty, -1 = a real overlay
+		int t2 = tmap2 & 0x3FFF;
+		if (t2 < MAX_TEXTURES) {
+			if (!overlay_empty[t2]) {
+				const char *name = piggy_game_bitmap_name(&GameBitmaps[Textures[t2].index]);
+				overlay_empty[t2] = (name && !d_stricmp(name, "empty")) ? 1 : -1;
+			}
+			if (overlay_empty[t2] > 0)
+				tmap2 = 0;
+		}
+	}
+
 	if (GameArg.DbgAltTexMerge){
 		PIGGY_PAGE_IN(Textures[tmap1]);
 		bm = &GameBitmaps[Textures[tmap1].index];
@@ -365,6 +381,13 @@ void render_face(int segnum, int sidenum, int nv, int *vp, int tmap1, int tmap2,
 		ogl_fx_face_emissive = glow > 0 ? (f2fl(glow) * 2 > 1 ? 1 : f2fl(glow) * 2) : 0;
 		if ((TmapInfo[tmap1].flags & TMI_VOLATILE) || (tmap2 && (TmapInfo[tmap2&0x3FFF].flags & TMI_VOLATILE)))
 			ogl_fx_face_emissive *= GameArg.GfxLavaGlow / 100.0f; // lava: a softer glow (-lavaglow)
+		{
+			// overlay faces: the rock under a lamp/sign overlay is lit like a plain wall (oglprog.c tex2 shaders)
+			fix g1 = TmapInfo[tmap1].lighting;
+			ogl_fx_face_emissive_base = g1 > 0 ? (f2fl(g1) * 2 > 1 ? 1 : f2fl(g1) * 2) : 0;
+			if (TmapInfo[tmap1].flags & TMI_VOLATILE)
+				ogl_fx_face_emissive_base *= GameArg.GfxLavaGlow / 100.0f;
+		}
 	}
 #endif
 

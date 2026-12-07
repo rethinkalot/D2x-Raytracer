@@ -64,6 +64,7 @@ int ogl_fx_ppl_active(void);   /* inside a scene, per-pixel lighting on */
 /* What the next textured faces are (g3_draw_tmap / g3_draw_tmap_2 read these) */
 extern int ogl_fx_face_lit;        /* add the per-pixel dynamic light */
 extern float ogl_fx_face_emissive; /* 0..1: how much this face is a light source (bloom) */
+extern float ogl_fx_face_emissive_base; /* overlay faces: the base texture's glow; the overlay's own pixels use ogl_fx_face_emissive */
 extern float ogl_fx_face_tint[3];  /* the colour its glow takes (shots: the colour of the bolt; else 1 1 1) */
 extern float ogl_fx_face_shot[3];  /* a shot: 1, its core strength and whiteness (weapon_fx.cfg); else 0 */
 extern float ogl_fx_face_core[4];  /* a laser bolt's core colour, w = 1 when known (its polygons of that colour burn white-hot) */

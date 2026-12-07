@@ -103,9 +103,10 @@ void ogl_init_prog() {
 		"\n  vec4 bot = texture(utex, vtexcoord), ovl = texture(utex2, vtexcoord2);"
 		"\n  vec3 nd = normalize(mix(fx_detail(n, vwp, vtexcoord, vctl.z), n, ovl.a));" // the overlay (switches, decals) stays flat
 		"\n  vec4 lit = vcolor;"
-		"\n  if (vctl.x > 0.5) lit.rgb = fx_lit(lit.rgb * fx_cavity(nd, n), fx_dynamic(vwp, nd), vctl.y);"
+		"\n  float em = mix(vctl.w, vctl.y, ovl.a);" // a lamp/sign overlay is the light source, not the rock around it
+		"\n  if (vctl.x > 0.5) lit.rgb = fx_lit(lit.rgb * fx_cavity(nd, n), fx_dynamic(vwp, nd), em);"
 		"\n  vec4 c = vec4(mix(bot.rgb, ovl.rgb, ovl.a), bot.a + ovl.a - bot.a * ovl.a);" // same as 1 - (1 - bot.a) * (1 - ovl.a)
-		"\n  gx_FragColor = lit * vec4(c.rgb * fx_glow(c.rgb, vctl.y), c.a);"
+		"\n  gx_FragColor = lit * vec4(c.rgb * fx_glow(c.rgb, em), c.a);"
 		"\n  gx_FragColor.rgb += fx_specular(c.rgb);"
 		"\n  if (!gx_alpha_pass(gx_FragColor.a)) discard;"
 		"\n }");
@@ -146,10 +147,11 @@ void ogl_init_prog() {
 		"\n  vec4 bot = texture(utex, vtexcoord), ovl = texture(utex2, vtexcoord2);"
 		"\n  vec3 nd = normalize(mix(fx_detail(n, vwp, vtexcoord, vctl.z), n, ovl.a));" // the overlay (switches, decals) stays flat
 		"\n  vec4 lit = vcolor;"
-		"\n  if (vctl.x > 0.5) lit.rgb = fx_lit(lit.rgb * fx_cavity(nd, n), fx_dynamic(vwp, nd), vctl.y);"
+		"\n  float em = mix(vctl.w, vctl.y, ovl.a);" // a lamp/sign overlay is the light source, not the rock around it
+		"\n  if (vctl.x > 0.5) lit.rgb = fx_lit(lit.rgb * fx_cavity(nd, n), fx_dynamic(vwp, nd), em);"
 		"\n  vec4 c = vec4(mix(bot.rgb, ovl.rgb, ovl.a), bot.a + ovl.a - bot.a * ovl.a);" // same as 1 - (1 - bot.a) * (1 - ovl.a)
 		"\n  vec4 mask = texture(utex2m, vtexcoord2);"
-		"\n  gx_FragColor = lit * vec4(c.rgb * fx_glow(c.rgb, vctl.y), c.a * mask.a);"
+		"\n  gx_FragColor = lit * vec4(c.rgb * fx_glow(c.rgb, em), c.a * mask.a);"
 		"\n  gx_FragColor.rgb += fx_specular(c.rgb);"
 		"\n  if (!gx_alpha_pass(gx_FragColor.a)) discard;"
 		"\n }");
