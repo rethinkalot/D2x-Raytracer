@@ -11,9 +11,28 @@
 | D2X Raytracer SLikeNet | [D2x-Raytracer-Slikenet.zip](download/D2x-Raytracer-Slikenet.zip) | `D2x-Raytracer-Slikenet.exe`, its DLLs, `assets/` (shaders, render presets, splash, cockpit, the original texture set) and `lights/` |
 | D2X-Redux SLikeNet GL | [D2x-Redux-Slikenet-GL.zip](download/D2x-Redux-Slikenet-GL.zip) | `D2x-Redux-Slikenet-GL.exe` and its DLLs |
 
-Unzip into your Descent 2 game folder (the game's own HOG/PIG/HAM files are needed). Both builds join each other's games. The HD texture packs (RTXRethink, RTXDmax) and the HD menu/font DXAs are separate downloads; the raytracer runs on the original texture set without them.
+Unzip into your Descent 2 game folder (the game's own HOG/PIG/HAM files are needed). Both builds join each other's games. The RTX-X HD texture pack and the HD menu/font DXAs are separate downloads; the raytracer runs on the original texture set without them.
 
-## 🆕 Latest (Dec 3, build 0.4.0)
+## 🆕 Latest (Dec 6, build 1.2)
+
+Menu and window text: "D2x-RayTracer SLikeNet 1.2" and "D2x-Redux-GL SLikeNet 1.2". Exes: `D2x-RayTracer-Slikenet1.2.exe` and `D2x-Redux-GL-SLikeNet1.2.exe`.
+
+- **One pack, one profile: RTX-X.** RTXRethink became RTX-X and RTXDmax was retired. A fresh install starts on RTX-X, and old pack and profile names fall back to it automatically.
+- **RETHINK's look ships as stock.** The RTX-X profile is RETHINK's tuned render settings, and new pilots start with RETHINK's Raytracing Options. Every texture got the lighting values RETHINK tuned for D1 (D2-only textures take their family's values). Walls and doors never glow or act as lights.
+- **The pack stands on its own:** every RTX-X material holds all its values, so nothing from the Original files can change the pack's look.
+- **Normal reticle:** the reduced reticle art was taken out, so the raytracer draws the stock D2 reticle.
+- **3D cockpit = SLikeNet's salad cockpit,** lit by the scene with a minimum brightness, with full gauges and monitors, navy invulnerability glow and cloak see-through with shimmer.
+- **Shield effects from SLikeNet:** spawn-in bubble, navy invulnerability, and your own bubble fixed.
+- **Lights:** spreadfire uses blob01's blue, laser level 3 is bluer, and linear texture filtering is the default.
+- **Free camera** (Shift+Alt+F) flies the same way as in D1.
+- **Briefing robots:** each robot is fitted to the box, drawn in the right order with every face textured, and no longer turns blue without a pack.
+- **Material editor:** saves into the selected pack, writes every value, shows a thumbnail for every texture, and Raytracing Options no longer revert.
+- **Pack switching** frees the old pack before loading the new one, so two packs are never in video memory together.
+- **HD art:** RETHINK's new misc069 monitor frame and the D2 signs set.
+- **Change Map in single player:** the Esc menu can jump to any mission and level (all four builds).
+- **SLikeNet GL (DMAX 4.0.1):** cloaked 3D cockpit 50 % hull / 70 % screens, VR spawn bubble across the whole view, and `-vrlights` / `-vrglow`.
+
+## Earlier (Dec 3, test build 0.4.0)
 
 All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the same build number at the bottom of the main menu: "D2X Raytracer … SLikeNet 0.4.0" and "D2X-Redux … SLikeNet GL 0.4.0".
 
@@ -34,7 +53,7 @@ All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the sam
 - **HD menus ship with the source:**
   - `D2Rsp/Data/*.dxa`: XD1D2_HUD, scoresb, and XHDMENUS with the HD fonts and titles. `build.bat` copies them into the game's `Data`.
   - The title and menu are the 2560x1440 descentb/menub PNGs. The old ones are kept as `*-a.png`.
-- **Texture packs** (RTXRethink, RTXDmax) aren't in git. They ship separately in `DescentSharedTexture/- D2RayTracer`.
+- **Texture packs** (RTXRethink, RTXDmax; now the single RTX-X pack) aren't in git. They ship separately.
   - Pack fixes: HD reticle, HD versions where they existed, low-res leftovers upscaled, HD glow maps for signs (borders stay visible), robots no longer glow (lamps only plus a faint self-light), and the door13 pink fixed.
 - **Twin repo:** [D1x-Raytracer](https://github.com/rethinkalot/D1x-Raytracer) is the same setup for Descent 1.
 
@@ -85,7 +104,7 @@ All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the sam
 - **3D briefing robots.** D2 briefings show the path-traced 3D robot whenever 3D Briefing Robots is on, or whenever the movie can't play.
 - Proximity bombs, cloak, invulnerability and extra life spin at half speed (visual only).
 - **A custom Pyro.** `assets/ship.pof` (SHIP1-1..5 + GLOW04) ships with the build.
-- Window title: **Dmax 12 D2x-RayTracer3**.
+- Window title: **D2x-RayTracer SLikeNet 1.2**.
 
 ---
 
@@ -103,6 +122,15 @@ All four builds (D1/D2 Raytracer SLikeNet, D1/D2 Redux SLikeNet GL) show the sam
 ---
 
 ## 📜 Full update history
+
+### 2026-12-06: Build 1.2
+- **RTX-X:** one texture pack and one render profile; old names fall back. RTXDmax and the other profiles were retired.
+- **RETHINK's settings and materials ship as stock;** D1's tuned lighting values carried over to D2; the RTX-X pack no longer depends on the Original materials.
+- **Stock reticle** instead of the reduced art.
+- **3D cockpit:** SLikeNet's salad cockpit with scene lighting, invulnerability glow and cloak see-through. **SLikeNet shield effects.**
+- **Fixes:** free camera, briefing robots (fit, order, faces, palette), pack-switch memory, material editor values, Raytracing Options revert.
+- **All four builds:** single-player Change Map, new version text "… SLikeNet 1.2", new exe names.
+- **D2sp:** DMAX's 4.0.1 patches (cockpit cloak, VR bubble, `-vrlights` / `-vrglow`).
 
 ### 2026-11-27: Parity branch (this branch)
 - **Parity setup.** Copies of both games side by side: the raytracer updated to **DMAX 12** (RT renderer + game code, plus the D2s merge files it was missing) in `D2Rsp/`, and Redux SLikeNet in `D2sp/`.
@@ -155,8 +183,8 @@ The raytracer now runs on the D2X-Redux SLikeNet game code, with the raytracer's
 
 | Game | Source | Build | Testbench | Exe |
 |---|---|---|---|---|
-| D2X Raytracer | `D2Rsp/` + `RT/` | `build.bat` | `C:/Games/D2xR3` | `D2x-RayTracer3.exe` |
-| D2X-Redux SLikeNet | `D2sp/` | `./build-d2s.sh` (Git Bash) | `C:/Games/D2x3` | `D2x-Redux-Slikenet3.exe` |
+| D2X Raytracer | `D2Rsp/` + `RT/` | `build.bat` | `C:/Games/D2xR3` | `D2x-RayTracer-Slikenet1.2.exe` |
+| D2X-Redux SLikeNet | `D2sp/` | `./build-d2s.sh` (Git Bash) | `C:/Games/D2x3` | `D2x-Redux-GL-SLikeNet1.2.exe` |
 
 - **Raytracer:** MSVC + Windows SDK, CMake, Ninja and vcpkg, using the `directx12-win-release` preset. The root `CMakeLists.txt` pulls in `sdl-master`, `sdl-mixer-master`, `physfs-main`, `RT` and `D2Rsp`. All environment setup stays inside `build.bat`'s own process.
 - **Redux SLikeNet:** MSYS2 MinGW64, `cmake -G Ninja -B build` in `D2sp`, then the exe and its DLLs are copied to the testbench.
