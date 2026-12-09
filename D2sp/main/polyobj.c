@@ -25,6 +25,9 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "inferno.h"
 #include "config.h"
 #include "polyobj.h"
+#include "player.h"
+#include "console.h"
+#include "physfsx.h"
 #include "vecmat.h"
 #include "interp.h"
 #include "dxxerror.h"
@@ -263,7 +266,9 @@ void align_polygon_model_data(polymodel *pm)
 #endif //def WORDS_NEED_ALIGNMENT
 
 //reads a binary file containing a 3d model
-polymodel *read_model_file(polymodel *pm,char *filename,robot_info *r)
+// tex_names: also return the model's texture names, and fail by returning NULL
+// instead of quitting the game (assets/ship.pof)
+static polymodel *read_model_file_sub(polymodel *pm,char *filename,robot_info *r,char (*tex_names)[13],int *n_tex)
 {
 	PHYSFS_file *ifile;
 	short version;
@@ -272,8 +277,18 @@ polymodel *read_model_file(polymodel *pm,char *filename,robot_info *r)
 	ubyte	model_buf[MODEL_BUF_SIZE];
 
 	if ((ifile=PHYSFSX_openReadBuffered(filename))==NULL)
+	{
+		if (tex_names)
+			return NULL;
 		Error("Can't open file <%s>",filename);
+	}
 
+	if (tex_names && PHYSFS_fileLength(ifile) > MODEL_BUF_SIZE)
+	{
+		PHYSFS_close(ifile);
+		con_printf(CON_URGENT, "%s is too big (over %d bytes)\n", filename, MODEL_BUF_SIZE);
+		return NULL;
+	}
 	Assert(PHYSFS_fileLength(ifile) <= MODEL_BUF_SIZE);
 
 	Pof_addr = 0;
@@ -283,12 +298,26 @@ polymodel *read_model_file(polymodel *pm,char *filename,robot_info *r)
 	id = pof_read_int(model_buf);
 
 	if (id!=0x4f505350) /* 'OPSP' */
+	{
+		if (tex_names)
+		{
+			con_printf(CON_URGENT, "%s is not a POF model\n", filename);
+			return NULL;
+		}
 		Error("Bad ID in model file <%s>",filename);
+	}
 
 	version = pof_read_short(model_buf);
 	
 	if (version < PM_COMPATIBLE_VERSION || version > PM_OBJFILE_VERSION)
+	{
+		if (tex_names)
+		{
+			con_printf(CON_URGENT, "%s: POF version %d, this game reads %d to %d\n", filename, version, PM_COMPATIBLE_VERSION, PM_OBJFILE_VERSION);
+			return NULL;
+		}
 		Error("Bad version (%d) in model file <%s>",version,filename);
+	}
 
 	while (new_pof_read_int(id,model_buf) == 1) {
 		id = INTEL_INT(id);
@@ -403,8 +432,12 @@ polymodel *read_model_file(polymodel *pm,char *filename,robot_info *r)
 				char name_buf[128];
 
 				n = pof_read_short(model_buf);
+				if (n_tex)
+					*n_tex = 0;
 				while (n--) {
 					pof_read_string(name_buf,128,model_buf);
+					if (tex_names && n_tex && *n_tex < MAX_POLYOBJ_TEXTURES)
+						snprintf(tex_names[(*n_tex)++], 13, "%s", name_buf);
 				}
 
 				break;
@@ -434,6 +467,12 @@ polymodel *read_model_file(polymodel *pm,char *filename,robot_info *r)
 	swap_polygon_model_data(pm->model_data);
 #endif
 	return pm;
+}
+
+//reads a binary file containing a 3d model
+polymodel *read_model_file(polymodel *pm,char *filename,robot_info *r)
+{
+	return read_model_file_sub(pm, filename, r, NULL, NULL);
 }
 
 //reads the gun information for a model
@@ -517,18 +556,208 @@ int alt_textures_to_ship_color(bitmap_index alt_textures[]) {
 	return 0;
 }
 
+
+// assets/ship.pof: a custom player ship (the same file the raytracer uses).
+// It only changes how the ship looks: it is drawn wherever the game draws the
+// player's ship model, while the game itself keeps the original model for the
+// ship's size, guns and everything saved, recorded or sent over the network.
+// A ship bigger than the built-in one is drawn scaled down to its size.
+#define CUSTOM_SHIP_FILE "assets/ship.pof"
+static polymodel Custom_ship;
+void polyobj_find_min_max(polymodel *pm);
+static bitmap_index Custom_ship_tex[MAX_POLYOBJ_TEXTURES];
+static int Custom_ship_tried, Custom_ship_ok;
+
+// Scaling the custom ship's model data, the same in every direction (shape kept):
+// points, polygon plane points, rod ends and widths, and subobject offsets. Normals
+// stay as they are.
+static short cs_w(ubyte *a) { short v; memcpy(&v, a, sizeof(v)); return v; }
+static void cs_scale_fix(ubyte *a, fix s) { fix v; memcpy(&v, a, sizeof(v)); v = fixmul(v, s); memcpy(a, &v, sizeof(v)); }
+static void cs_scale_vec(ubyte *a, fix s) { cs_scale_fix(a, s); cs_scale_fix(a + 4, s); cs_scale_fix(a + 8, s); }
+
+#define CS_MAX_BLOCKS 256
+static ubyte *cs_done[CS_MAX_BLOCKS];
+static int cs_n_done;
+
+static void cs_scale_block(ubyte *p, fix s)
+{
+	int i;
+
+	for (i = 0; i < cs_n_done; i++)
+		if (cs_done[i] == p)
+			return;	// a block reached twice is scaled once
+	if (cs_n_done < CS_MAX_BLOCKS)
+		cs_done[cs_n_done++] = p;
+
+	for (;;)
+	{
+		int n;
+		switch (cs_w(p))
+		{
+			case 0:		// OP_EOF
+				return;
+			case 1:		// OP_DEFPOINTS
+				n = cs_w(p + 2);
+				for (i = 0; i < n; i++)
+					cs_scale_vec(p + 4 + i * 12, s);
+				p += n * 12 + 4;
+				break;
+			case 7:		// OP_DEFP_START
+				n = cs_w(p + 2);
+				for (i = 0; i < n; i++)
+					cs_scale_vec(p + 8 + i * 12, s);
+				p += n * 12 + 8;
+				break;
+			case 2:		// OP_FLATPOLY: plane point at +4, normal at +16
+				n = cs_w(p + 2);
+				cs_scale_vec(p + 4, s);
+				p += 30 + ((n & ~1) + 1) * 2;
+				break;
+			case 3:		// OP_TMAPPOLY
+				n = cs_w(p + 2);
+				cs_scale_vec(p + 4, s);
+				p += 30 + ((n & ~1) + 1) * 2 + n * 12;
+				break;
+			case 4:		// OP_SORTNORM: normal at +4, plane point at +16
+				cs_scale_vec(p + 16, s);
+				cs_scale_block(p + cs_w(p + 28), s);
+				cs_scale_block(p + cs_w(p + 30), s);
+				p += 32;
+				break;
+			case 5:		// OP_RODBM
+				cs_scale_vec(p + 4, s);
+				cs_scale_fix(p + 16, s);
+				cs_scale_vec(p + 20, s);
+				cs_scale_fix(p + 32, s);
+				p += 36;
+				break;
+			case 6:		// OP_SUBCALL
+				cs_scale_vec(p + 4, s);
+				cs_scale_block(p + cs_w(p + 16), s);
+				p += 20;
+				break;
+			case 8:		// OP_GLOW
+				p += 4;
+				break;
+			default:
+				return;
+		}
+	}
+}
+
+static void custom_ship_scale(polymodel *pm, fix s)
+{
+	int i;
+
+	cs_n_done = 0;
+	cs_scale_block(pm->model_data, s);
+	for (i = 0; i < pm->n_models; i++)
+	{
+		vm_vec_scale(&pm->submodel_offsets[i], s);
+		vm_vec_scale(&pm->submodel_pnts[i], s);
+		pm->submodel_rads[i] = fixmul(pm->submodel_rads[i], s);
+	}
+	pm->rad = fixmul(pm->rad, s);
+}
+
+static void custom_ship_load(fix base_rad)
+{
+	char names[MAX_POLYOBJ_TEXTURES][13];
+	int n = 0, i;
+
+	Custom_ship_tried = 1;
+	if (!PHYSFSX_exists(CUSTOM_SHIP_FILE, 1))
+		return;
+	memset(&Custom_ship, 0, sizeof(Custom_ship));
+	if (!read_model_file_sub(&Custom_ship, CUSTOM_SHIP_FILE, NULL, names, &n) || !Custom_ship.model_data)
+		goto fail;
+	if (Custom_ship.n_models < 1 || Custom_ship.n_models > MAX_SUBMODELS)
+	{
+		con_printf(CON_URGENT, "%s: %d submodels\n", CUSTOM_SHIP_FILE, Custom_ship.n_models);
+		goto fail;
+	}
+	for (i = 0; i < n; i++)
+	{
+		Custom_ship_tex[i] = piggy_find_bitmap(names[i]);
+		if (!Custom_ship_tex[i].index)
+		{
+			con_printf(CON_URGENT, "%s: can't find texture %s\n", CUSTOM_SHIP_FILE, names[i]);
+			goto fail;
+		}
+	}
+	// bigger than the built-in ship: drawn at its size, so it fits the hitbox and the shield bubble
+	if (base_rad > 0 && Custom_ship.rad > base_rad)
+	{
+		fix s = fixdiv(base_rad, Custom_ship.rad);
+		custom_ship_scale(&Custom_ship, s);
+		con_printf(CON_NORMAL, "Custom ship: drawn at %d%% to match the built-in ship's size\n", (int)((s * 100 + F1_0 / 2) / F1_0));
+	}
+	polyobj_find_min_max(&Custom_ship);
+	g3_init_polygon_model(Custom_ship.model_data);
+	if (highest_texture_num + 1 > n)
+	{
+		con_printf(CON_URGENT, "%s: uses %d textures but lists %d\n", CUSTOM_SHIP_FILE, highest_texture_num + 1, n);
+		goto fail;
+	}
+	Custom_ship.n_textures = n;
+	Custom_ship.first_texture = 0;
+	Custom_ship.simpler_model = 0;
+	Custom_ship_ok = 1;
+	con_printf(CON_NORMAL, "Custom ship: %s (%d submodels, %d textures)\n", CUSTOM_SHIP_FILE, Custom_ship.n_models, n);
+	return;
+
+fail:
+	con_printf(CON_URGENT, "Custom ship: %s not used, the built-in ship is drawn\n", CUSTOM_SHIP_FILE);
+	if (Custom_ship.model_data)
+		d_free(Custom_ship.model_data);
+	memset(&Custom_ship, 0, sizeof(Custom_ship));
+}
+
+// the custom ship to draw in place of this model, if any
+static polymodel *custom_ship_for(int model_num)
+{
+	if (!Player_ship || model_num != Player_ship->model_num)
+		return NULL;
+	if (!Custom_ship_tried)
+		custom_ship_load(Polygon_models[model_num].rad);
+	return Custom_ship_ok ? &Custom_ship : NULL;
+}
+
+// the custom ship's textures; for another player's ship (alt_textures), each texture
+// the built-in ship has is swapped for that player's colour the same way
+static void custom_ship_textures(int model_num, bitmap_index alt_textures[])
+{
+	polymodel *base = &Polygon_models[model_num];
+	int i, j;
+
+	for (i = 0; i < Custom_ship.n_textures; i++)
+	{
+		bitmap_index b = Custom_ship_tex[i];
+		if (alt_textures)
+			for (j = 0; j < base->n_textures; j++)
+				if (ObjBitmaps[ObjBitmapPtrs[base->first_texture + j]].index == b.index)
+				{
+					b = alt_textures[j];
+					break;
+				}
+		texture_list_index[i] = b;
+		texture_list[i] = &GameBitmaps[b.index];
+	}
+}
+
 //draw a polygon model
 
 void draw_polygon_model(vms_vector *pos,vms_matrix *orient,vms_angvec *anim_angles,int model_num,int flags,g3s_lrgb light,fix *glow_values,bitmap_index alt_textures[])
 {
-	polymodel *po;
+	polymodel *po, *custom;
 	int i;
 
 	if (model_num < 0)
 		return;
+	custom = custom_ship_for(model_num);
 
 #ifdef OGL
-	if (GameCfg.UseCustomModels && (!(Game_mode & GM_MULTI) || Netgame.AllowCustomModelsTextures) && xmodel_exists(XM_POLYOBJ, model_num))
+	if (!custom && GameCfg.UseCustomModels && (!(Game_mode & GM_MULTI) || Netgame.AllowCustomModelsTextures) && xmodel_exists(XM_POLYOBJ, model_num))
 	{
 		ogl_enable_textures();
 		if (xmodel_show_if_loaded(XM_POLYOBJ, model_num, pos, orient, alt_textures_to_ship_color(alt_textures), &light))
@@ -538,7 +767,7 @@ void draw_polygon_model(vms_vector *pos,vms_matrix *orient,vms_angvec *anim_angl
 
 	Assert(model_num < N_polygon_models);
 
-	po=&Polygon_models[model_num];
+	po = custom ? custom : &Polygon_models[model_num];
 
 	//check if should use simple model
 	if (po->simpler_model )					//must have a simpler model
@@ -556,7 +785,9 @@ void draw_polygon_model(vms_vector *pos,vms_matrix *orient,vms_angvec *anim_angl
 					po = &Polygon_models[po->simpler_model-1];
 			}
 
-	if (alt_textures)
+	if (custom)
+		custom_ship_textures(model_num, alt_textures);
+	else if (alt_textures)
    {
 		for (i=0;i<po->n_textures;i++)	{
 			texture_list_index[i] = alt_textures[i];

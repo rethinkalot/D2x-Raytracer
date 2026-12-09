@@ -63,7 +63,10 @@ void draw_vclip_object(object *obj,fix timeleft,int lighted, int vclip_num)
 // Draw a live mine as its .ase model; returns 1 if drawn, else the caller draws the sprite.
 int draw_weapon_xmodel(object *obj)
 {
-#ifdef OGL
+#if defined(OGL) || defined(RT_DX12)
+#ifdef RT_DX12
+	xmodel_rt_key = obj->signature;
+#endif
 	if (GameCfg.UseCustomModels && (!(Game_mode & GM_MULTI) || Netgame.AllowCustomModelsTextures) &&
 		xmodel_exists(XM_WEAPON, obj->id)) {
 		vms_matrix orient;

@@ -24,6 +24,9 @@ void xmodel_load_gl_all();
 void xmodel_free_gl_all();
 int xmodel_show_if_loaded(enum xmodel_type type, int modelnum, vms_vector *pos, vms_matrix *orient, int mpcolor, g3s_lrgb *light);
 int xmodel_exists(enum xmodel_type type, int modelnum);
+#ifdef RT_DX12
+extern int xmodel_rt_key; // the drawn object's signature, set before xmodel_show_if_loaded (motion vectors)
+#endif
 
 #ifdef __cplusplus
 }

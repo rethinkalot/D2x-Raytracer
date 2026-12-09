@@ -170,7 +170,7 @@ int gamedata_init()
 	piggy_read_sounds();
 	custom_sounds_init(); // slikenetmsg.wav
 
-#ifdef OGL
+#if defined(OGL) || defined(RT_DX12)
 	if (GameCfg.UseCustomModels)
 		xmodel_load_all();
 #endif

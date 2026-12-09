@@ -22,6 +22,16 @@ using namespace RT;
 static uint16_t running_material_index;
 static uint32_t running_image_index;
 
+// The top 6 slots are the built-in materials (RT_MATERIAL_FLAT_WHITE .. RT_MATERIAL_BLACK).
+uint16_t RT_AllocExtraMaterials(uint16_t count)
+{
+	if (running_material_index + count > RT_EXTRA_BITMAP_COUNT - 6)
+		return UINT16_MAX;
+	uint16_t first = RT_EXTRA_BITMAPS_START + running_material_index;
+	running_material_index += count;
+	return first;
+}
+
 template <typename T>
 static T *GetBufferViewPointer(const cgltf_buffer_view *buffer_view)
 {
@@ -305,7 +315,7 @@ RT_GLTFNode *RT_LoadGLTF(RT_Arena *arena, const char *path, RT_MaterialOverride*
 				{
 					material.emissive_strength = primitive->material->emissive_strength.emissive_strength;
 				}
-				material_index = RT_UpdateMaterial(RT_EXTRA_BITMAPS_START + running_material_index++, &material);
+				material_index = RT_UpdateMaterial(RT_AllocExtraMaterials(1), &material);
 			};
 
 			RT_ASSERT(material_index != UINT16_MAX);

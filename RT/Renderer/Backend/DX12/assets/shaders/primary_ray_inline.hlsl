@@ -31,7 +31,7 @@ float3 AccumulateEnergyGlow(RayDesc ray, float max_t)
 		float4 color_mod = UnpackRGBA(instance.material_color) * UnpackRGBA(tri.color);
 		glow += texel.rgb * texel.a * color_mod.rgb * color_mod.a * UnpackRGBE(material.emissive_factor);
 	}
-	return glow * tweak.effect_glow; // Effect Glow slider
+	return glow; // explosions etc. follow the Explosion / Weapon Lights settings, not a glow slider
 }
 
 [numthreads(GROUP_X, GROUP_Y, 1)]

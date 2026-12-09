@@ -1,29 +1,9 @@
 /*
  * Raytracer stand-ins for D2s features that live in the OpenGL renderer.
  *
- * D2s draws replacement 3D models (xmodel/) and PNG textures (misc/pngfile.c)
- * through OpenGL. The DX12 raytracer has its own model and material system, so
- * in this build every custom model reports "not available" and the game falls
- * back to its normal polygon models.
+ * D2s draws PNG textures (misc/pngfile.c) through OpenGL; the raytracer has its own
+ * material system. The replacement 3D models (xmodel/) are raytraced (xmodel/xmodel.cpp).
  */
-#include "xmodel.h"
-
-void xmodel_load_all(void) {}
-void xmodel_free_all(void) {}
-void xmodel_load_gl_all(void) {}
-void xmodel_free_gl_all(void) {}
-
-int xmodel_exists(enum xmodel_type type, int modelnum)
-{
-	(void)type; (void)modelnum;
-	return 0;
-}
-
-int xmodel_show_if_loaded(enum xmodel_type type, int modelnum, vms_vector *pos, vms_matrix *orient, int mpcolor, g3s_lrgb *light)
-{
-	(void)type; (void)modelnum; (void)pos; (void)orient; (void)mpcolor; (void)light;
-	return 0;
-}
 
 void free_png_cache(void) {}
 

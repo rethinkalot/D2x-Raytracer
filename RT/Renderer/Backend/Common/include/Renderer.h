@@ -13,7 +13,7 @@
 #define RT_MAX_TEXTURES  (3*2010)
 #define RT_MAX_BITMAP_FILES (2620) // mirrored from the game to avoid dependency on game headers 
 #define RT_MAX_OBJ_BITMAPS (700) // mirrored from the game to avoid dependency on game headers 
-#define RT_EXTRA_BITMAP_COUNT (100) // for GLTF loading and such, some extra headroom
+#define RT_EXTRA_BITMAP_COUNT (256) // for GLTF loading, the ASE models (xmodel) and such, some extra headroom
 #define RT_EXTRA_BITMAPS_START (RT_MAX_BITMAP_FILES + RT_MAX_OBJ_BITMAPS)
 #define RT_MAX_MATERIALS (RT_MAX_BITMAP_FILES + RT_MAX_OBJ_BITMAPS + RT_EXTRA_BITMAP_COUNT)
 #define RT_MAX_SEGMENTS (9000) // mirrored from the game to avoid dependency on game headers
@@ -389,6 +389,8 @@ RT_API void RT_UploadTextureData(const RT_ResourceHandle texture_handle, const R
 // Updates the material on the GPU at the given index, so long as it is less than RT_MAX_MATERIALS.
 // Returns the material_index you passed in, or UINT16_MAX if it was out of bounds.
 RT_API uint16_t RT_UpdateMaterial(uint16_t material_index, const RT_Material *material);
+// Reserves count consecutive material slots in the extra range (GLTF, ASE models); returns the first, or UINT16_MAX when full.
+RT_API uint16_t RT_AllocExtraMaterials(uint16_t count);
 RT_API RT_ResourceHandle RT_UploadMesh(const RT_UploadMeshParams* params);
 RT_API void RT_ReleaseTexture(const RT_ResourceHandle texture_handle);
 RT_API void RT_ReleaseMesh(const RT_ResourceHandle mesh_handle);

@@ -2527,24 +2527,33 @@ typedef struct RT_MenuSlider
 static const float rt_light_notches[] = {
 	0.0f, 0.05f, 0.5f, 1.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f, 100.0f, 160.0f };
 #define RT_LIGHT_NOTCHES_160 RT_ARRAY_COUNT(rt_light_notches)
-#define RT_LIGHT_NOTCHES_100 10 // up to 100.0
+// Headlight: the same notches up to 100.
+static const float rt_headlight_notches[] = {
+	0.0f, 0.05f, 0.5f, 1.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f, 75.0f, 100.0f };
+// FOV: fine from 90 to 100, then by 5.
+static const float rt_fov_notches[] = {
+	90.0f, 91.0f, 92.0f, 94.0f, 96.0f, 98.0f, 100.0f, 105.0f, 110.0f, 115.0f, 120.0f };
+// Global Game Lights: 1 to 15.
+static const float rt_level_light_notches[] = {
+	1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 10.0f, 12.0f, 15.0f };
 
+// Every slider is 10 notches (11 positions), so every bar is the same length.
 static RT_MenuSlider rt_sliders[] = {
-	{ "Bloom",             RT_VAL_PILOT_SCALE,  "bloom_amount",      0.0f,    1.0f, 1.0f, "%.2f", 20 }, // 5% of the renderer's per notch
+	{ "Bloom",             RT_VAL_PILOT_SCALE,  "bloom_amount",      0.0f,    1.0f, 1.0f, "%.2f", 10 },
 	{ "Explosion Lights",  RT_VAL_EXPLOSION,    NULL,                0.0f,  160.0f, 1.0f, "%.2f", 0, 0, rt_light_notches, RT_LIGHT_NOTCHES_160 }, // game max 160 (renderer goes to 1000)
 	{ "Weapon Lights",     RT_VAL_WEAPON,       NULL,                0.0f,  160.0f, 1.0f, "%.2f", 0, 0, rt_light_notches, RT_LIGHT_NOTCHES_160 },
-	{ "Exposure",          RT_VAL_PILOT_ADD,    "exposure",         -2.0f,    0.0f, 1.0f, "%.2f", 20 }, // right = the renderer's, left darker
-	{ "Specular",          RT_VAL_PILOT_SCALE,  "specular_scale",    0.0f,    1.0f, 1.0f, "%.2f", 20 },
-	{ "Roughness",         RT_VAL_PILOT_SCALE,  "roughness_scale",   0.0f,    1.0f, 1.0f, "%.2f", 20 },
-	{ "Gamma",             RT_VAL_PILOT_ADD,    "gamma",             0.0f,    1.0f, 1.0f, "%.2f", 20, 0, NULL, 0, 1 }, // right = the renderer's, left darker
-	{ "Sharpen",           RT_VAL_PILOT_SCALE,  "sharpen_amount",    0.0f,    1.0f, 1.0f, "%.2f", 20 },
-	{ "Vignette",          RT_VAL_PILOT_SCALE,  "vignette_strength", 0.0f,    1.0f, 1.0f, "%.2f", 20 },
-	{ "FOV",               RT_VAL_CONFIG,       "fov",              90.0f,  120.0f, 1.0f, "%.0f", 15 }, // full renderer range, 2 degrees per notch
-	{ "Headlight",         RT_VAL_HEADLIGHT,    NULL,                0.0f,  100.0f, 1.0f, "%.2f", 0, 0, rt_light_notches, RT_LIGHT_NOTCHES_100 },
-	{ "Global Game Lights", RT_VAL_LEVEL_LIGHTS, NULL,                1.0f,   15.0f, 1.0f, "%.2f", 14 }, // 1 per notch
-	{ "Surface Glow",      RT_VAL_PILOT_CAP,    "surface_glow",      0.0f,    0.2f, 1.0f, "%.2f", 20 }, // up to the renderer's cap (hi set when the menu opens)
-	{ "Light Glow",        RT_VAL_PILOT_SCALE,  "light_glow",        0.0f,    1.0f, 1.0f, "%.2f", 20 },
-	{ "Effect Glow",       RT_VAL_PILOT_SCALE,  "effect_glow",       0.0f,    1.0f, 1.0f, "%.2f", 20 },
+	{ "Exposure",          RT_VAL_PILOT_ADD,    "exposure",         -2.0f,    0.0f, 1.0f, "%.2f", 10 }, // right = the renderer's, left darker
+	{ "Specular",          RT_VAL_PILOT_SCALE,  "specular_scale",    0.0f,    1.0f, 1.0f, "%.2f", 10 },
+	{ "Roughness",         RT_VAL_PILOT_SCALE,  "roughness_scale",   0.0f,    1.0f, 1.0f, "%.2f", 10 },
+	{ "Gamma",             RT_VAL_PILOT_ADD,    "gamma",             0.0f,    1.0f, 1.0f, "%.2f", 10, 0, NULL, 0, 1 }, // right = the renderer's, left darker
+	{ "Sharpen",           RT_VAL_PILOT_SCALE,  "sharpen_amount",    0.0f,    1.0f, 1.0f, "%.2f", 10 },
+	{ "Vignette",          RT_VAL_PILOT_SCALE,  "vignette_strength", 0.0f,    1.0f, 1.0f, "%.2f", 10 },
+	{ "FOV",               RT_VAL_CONFIG,       "fov",              90.0f,  120.0f, 1.0f, "%.0f", 0, 0, rt_fov_notches, 11 },
+	{ "Headlight",         RT_VAL_HEADLIGHT,    NULL,                0.0f,  100.0f, 1.0f, "%.2f", 0, 0, rt_headlight_notches, 11 },
+	{ "Global Game Lights", RT_VAL_LEVEL_LIGHTS, NULL,                1.0f,   15.0f, 1.0f, "%.0f", 0, 0, rt_level_light_notches, 11 },
+	{ "Surface Glow",      RT_VAL_PILOT_CAP,    "surface_glow",      0.0f,    0.2f, 1.0f, "%.2f", 10 }, // up to the renderer's cap (hi set when the menu opens)
+	{ "Light Glow",        RT_VAL_PILOT_SCALE,  "light_glow",        0.0f,    1.0f, 1.0f, "%.2f", 10 },
+	{ "Effect Glow",       RT_VAL_PILOT_SCALE,  "effect_glow",       0.0f,    1.0f, 1.0f, "%.2f", 10 },
 };
 enum { RT_S_BLOOM, RT_S_EXPLOSION, RT_S_WEAPON, RT_S_EXPOSURE, RT_S_SPECULAR, RT_S_ROUGHNESS,
        RT_S_GAMMA, RT_S_SHARPEN, RT_S_VIGNETTE, RT_S_FOV, RT_S_HEADLIGHT,
@@ -2658,19 +2667,20 @@ static void rt_slider_label(RT_MenuSlider *s, float v)
 	float base = 0.0f;
 	if (RT_IS_PILOT(s->where))
 		RT_ConfigReadFloat(RT_GetRendererIO()->config, RT_StringFromCString(s->key), &base);
-	if (s->where == RT_VAL_PILOT_SCALE) // "Bloom: 80% (0.08)": share of the renderer's value, and the result
+	(void)base;
+	if (s->where == RT_VAL_PILOT_SCALE) // "Bloom: 80%": share of the renderer's value
 	{
-		snprintf(s->label, sizeof(s->label), "%s: %d%% (%.2f)", s->name, (int)(v * 100.0f + 0.5f), base * v);
+		snprintf(s->label, sizeof(s->label), "%s: %d%%", s->name, (int)(v * 100.0f + 0.5f));
 		return;
 	}
-	if (s->where == RT_VAL_PILOT_CAP) // "Surface Glow: 15% (max 20%)": the strength itself, up to the renderer's cap
+	if (s->where == RT_VAL_PILOT_CAP) // "Surface Glow: 15%": the strength itself, up to the renderer's cap
 	{
-		snprintf(s->label, sizeof(s->label), "%s: %d%% (max %d%%)", s->name, (int)(v * 100.0f + 0.5f), (int)(base * 100.0f + 0.5f));
+		snprintf(s->label, sizeof(s->label), "%s: %d%%", s->name, (int)(v * 100.0f + 0.5f));
 		return;
 	}
-	if (s->where == RT_VAL_PILOT_ADD) // "Exposure: -0.40 (-0.30)": change from the renderer's, and the result
+	if (s->where == RT_VAL_PILOT_ADD) // "Exposure: -0.40": change from the renderer's
 	{
-		snprintf(s->label, sizeof(s->label), "%s: %+.2f (%.2f)", s->name, v, base + v);
+		snprintf(s->label, sizeof(s->label), "%s: %+.2f", s->name, v);
 		return;
 	}
 	snprintf(num, sizeof(num), s->fmt, v);
@@ -2785,6 +2795,18 @@ static int rt_menu_any_changed(newmenu_item *m)
 	return changed;
 }
 
+// Specular and Roughness sit under Enable PBR and only show while it is checked.
+static void rt_show_pbr_sliders(newmenu_item *items, int show)
+{
+	int k;
+	for (k = RT_S_SPECULAR; k <= RT_S_ROUGHNESS; k++)
+	{
+		newmenu_item *it = &items[rt_sliders[k].opt];
+		it->type = show ? NM_TYPE_SLIDER : NM_TYPE_TEXT;
+		it->text = show ? rt_sliders[k].label : "";
+	}
+}
+
 int raytrace_config_menuset(newmenu *menu, d_event *event, void *userdata)
 {
 	newmenu_item *items = newmenu_get_items(menu);
@@ -2798,6 +2820,8 @@ int raytrace_config_menuset(newmenu *menu, d_event *event, void *userdata)
 			// The FSR Mode line only shows while FSR is the render mode.
 			if (citem >= rt_opt_render_mode && citem < rt_opt_render_mode + 3)
 				rt_show_fsr_mode(items, items[rt_opt_render_mode + 2].value);
+			if (citem == opt_pbr)
+				rt_show_pbr_sliders(items, items[opt_pbr].value);
 			rt_menu_apply(items); // live: see it in the game behind the menu
 			break;
 
@@ -2841,6 +2865,9 @@ void raytrace_config()
 
 	RT_CHECK(opt_raytracing, "Enable Pathtracing", "enable_pathtracing");
 	RT_CHECK(opt_pbr, "Enable PBR", "enable_pbr");
+	RT_SLIDER(RT_S_SPECULAR);
+	RT_SLIDER(RT_S_ROUGHNESS);
+	rt_show_pbr_sliders(m, m[opt_pbr].value);
 
 	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
 	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = "Render Mode:"; nitems++;
@@ -2908,8 +2935,6 @@ void raytrace_config()
 	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
 	RT_CHECK(opt_ignore_materials, "Override Materials", "override_materials");
 	RT_CHECK(opt_retrace_rays, "Retrace Rays", "retrace_rays");
-	RT_SLIDER(RT_S_SPECULAR);
-	RT_SLIDER(RT_S_ROUGHNESS);
 	RT_CHECK(opt_soft_transparency, "Smooth Transparency", "smooth_transparency");
 	RT_CHECK(opt_lights_shadows, "Lights Cast Shadows", "lights_cast_shadows");
 	RT_CHECK(opt_projectile_shadows, "Projectiles Cast Shadows", "projectiles_cast_shadows");
@@ -3096,6 +3121,8 @@ void graphics_config()
 #ifdef RT_DX12
 	opt_gr_shieldfx = nitems;
 	m[nitems].type = NM_TYPE_CHECK; m[nitems].text = "Shield Effects"; m[nitems].value = PlayerCfg.ShieldEffects; nitems++;
+	opt_gr_custommodels = nitems;
+	m[nitems].type = NM_TYPE_CHECK; m[nitems].text = "3D Models"; m[nitems].value = GameCfg.UseCustomModels; nitems++;
 #endif // RT_DX12
 
 #ifdef OGL
@@ -3198,6 +3225,14 @@ void graphics_config()
 	GameCfg.FPSIndicator = m[opt_gr_fpsindi].value;
 #ifdef RT_DX12
 	PlayerCfg.ShieldEffects = m[opt_gr_shieldfx].value;
+	if (GameCfg.UseCustomModels != m[opt_gr_custommodels].value)
+	{
+		GameCfg.UseCustomModels = m[opt_gr_custommodels].value;
+		if (GameCfg.UseCustomModels)
+			xmodel_load_all();
+		else
+			xmodel_free_all();
+	}
 	gr_menu_apply(m); // pack + profile (Esc applies on the way out)
 #endif
 

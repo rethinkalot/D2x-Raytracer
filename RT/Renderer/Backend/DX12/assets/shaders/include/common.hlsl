@@ -773,12 +773,20 @@ bool IsEnergyEffect(Material material)
 // multiplier here (RenderBackend turns the strength into one when it uploads the tweak vars).
 float GlowScale(Material material)
 {
+	// Flares, explosions, sparks and weapon blobs belong to the Weapon / Explosion Lights settings, never to a glow slider (RETHINK 2026-12-07).
 	if (IsEnergyEffect(material))
-		return tweak.effect_glow;
-	if (material.flags & RT_MaterialFlag_BlackbodyRadiator)
+		return 1.0;
+	// Lights: ceiling lights, door lights, light panels (is_light): how bright and how white / red / blue the light itself looks.
+	if (material.flags & RT_MaterialFlag_Light)
 		return tweak.light_glow;
+	// Other blackbody materials (signs, gauges, robots, lava ...) are left alone for now. Effect Glow (orbs, powerups and
+	// energy-center ground glows) needs those materials tagged first; until then it changes nothing. (RETHINK 2026-12-07)
+	if (material.flags & RT_MaterialFlag_BlackbodyRadiator)
+		return 1.0;
+	// The glow of ordinary textures (floors, walls, doors): Surface Glow. Strongly glowing textures that are not lights
+	// (signs and their borders) are left alone, so a slider never makes a whole sign go bright or dark.
 	float3 e = UnpackRGBE(material.emissive_factor);
-	return max(e.r, max(e.g, e.b)) <= 0.2001 ? tweak.surface_glow : tweak.light_glow;
+	return max(e.r, max(e.g, e.b)) <= 0.2001 ? tweak.surface_glow : 1.0;
 }
 
 bool IsHitTransparent(uint instance_idx, uint primitive_idx, float2 barycentrics, int2 pixel_pos, inout Material material)

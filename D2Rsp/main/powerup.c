@@ -52,7 +52,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "editor/editor.h"
 #endif
 #include "playsave.h"
-#ifdef OGL
+#if defined(OGL) || defined(RT_DX12)
 #include "xmodel.h"
 #endif
 
@@ -117,7 +117,10 @@ void draw_blob_outline(void)
 
 void draw_powerup(object *obj)
 {
-#ifdef OGL
+#if defined(OGL) || defined(RT_DX12)
+#ifdef RT_DX12
+	xmodel_rt_key = obj->signature;
+#endif
 	if (GameCfg.UseCustomModels && (!(Game_mode & GM_MULTI) || Netgame.AllowCustomModelsTextures) &&
 		xmodel_exists(XM_POWERUP, obj->id)) {
 		vms_matrix orient;

@@ -258,8 +258,14 @@ target_sources(descent2 PRIVATE
 	"main/slikenet_bridge.cpp"
 	"main/customsnd.c"
 
-	#D2s OpenGL-only features (xmodel, PNG textures) stubbed out for the raytracer
+	#D2s OpenGL-only features (PNG textures) stubbed out for the raytracer
 	"main/rt_d2s_stubs.c"
+
+	#ASE models (D2s's xmodel: powerups, mines, pyrogl.ase), drawn as raytraced meshes
+	"xmodel/aseread.cpp"
+	"xmodel/submodel.cpp"
+	"xmodel/tga.cpp"
+	"xmodel/xmodel.cpp"
 
 	${Graphic_Includes}
 )
