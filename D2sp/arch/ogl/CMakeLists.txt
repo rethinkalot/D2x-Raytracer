@@ -3,6 +3,7 @@ add_library(arch_ogl STATIC
     ogl.c
     ogl_gx.c
     ogl_fx.c
+    ogl_particles.c
     )
 
 if(OPENGLMERGE)

@@ -126,6 +126,8 @@ The Fullscreen and Borderless window boxes in Screen Resolution now give four re
 Menu boxes, the main menu (menub.pcx) and the star backgrounds behind level messages now read 24-bit PCX files: millions of colours instead of 256. A 24-bit picture goes straight to the screen with no palette, so it can never change the colours of the menu text. That is what used to turn menu lettering the wrong colour after changing resolution or graphics settings. 8-bit PCX files still work and keep their own palette.
 - **Safer Resolution Changes**
 Going more than two sizes above your monitor in the list, or past 1.5 times its width or height, asks "Are you sure?" first: on a 1920x1080 screen the next two sizes up are fine and the third one asks. It then gives you 15 seconds to pick Keep before it switches back on its own. If the game is closed on one anyway, the next start opens at 960x540 and asks whether to go back to it, so nobody gets stuck on a screen they can't see.
+- **Enhanced Explosions**
+Explosions now throw sparks, embers and smoke, missiles leave a thin smoke trail, afterburners leave exhaust and the air above lava shimmers with heat. It is your own Graphics menu setting (Enhanced Explosions, on by default), not a host option, so each player chooses for themselves. It needs the OpenGL renderer.
 
 ## Options
 
@@ -139,6 +141,8 @@ The resolution box has a normal cursor: Left and Right move it, Home and End jum
 Space ticks the boxes as before. Enter on a ticked box applies the window mode straight away, Enter on an empty box does nothing, and a quick double Enter ticks it and applies it.
 - **FOV Up To 110 In Multiplayer**
 The FOV slider (90-120) is client side. In single player and co-op it goes all the way to 120. In every other multiplayer mode it stops at 110, so nobody sees much wider than the rest. Opening the menu in a multiplayer game does not change your saved FOV, so your wider single-player setting comes back afterwards.
+- **Enhanced Lighting Off Keeps A Grey Light**
+With Enhanced Lighting Effects unticked, shots and explosions still light the walls with the game's own grey light, with just a faint tint of their colour: light blue lasers, orange-yellow vulcan, gauss and explosions, bluish spreadfire and homers, green smart missiles and a yellow flare. Bloom and the other extra effects are off. The host's Enhanced Lighting Effects switch is a permission: when the host turns it off, everyone gets this grey light, and when it is on, each player's own setting decides. Outside a netgame you keep your own setting.
 
 ## DXA Graphics
 

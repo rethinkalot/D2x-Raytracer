@@ -30,6 +30,11 @@ float ogl_fx_face_emissive_base; /* overlay faces: the base texture's own glow (
 float ogl_fx_face_tint[3] = { 1.0f, 1.0f, 1.0f };
 float ogl_fx_face_core[4];
 float ogl_fx_face_shot[3];
+#define FX_HEAT_MAX 24
+static float fx_heat[FX_HEAT_MAX][4]; /* heat shimmer this view: x, y, radius (pixels), strength */
+static int fx_nheat;
+static float fx_heat_mvp[16];        /* the view's projection, for lava faces (taken at the first one) */
+static int fx_heat_mvp_ok;
 static int fx_face_bump;           /* the face about to draw has a bump map bound */
 
 static int fx_depth;               /* scene nesting */
@@ -210,6 +215,9 @@ static const char *fx_comp_fs =
 	"uniform vec2 size;\n"           /* of the scene texture */
 	"uniform float bloom_gain, grade;\n"
 	"uniform int use_bloom;\n"
+	"uniform int heat_n;\n"         /* heat shimmer (Enhanced Explosions): blasts on screen */
+	"uniform vec4 heat[24];\n"      /* x, y, radius (pixels), strength */
+	"uniform float heat_t;\n"
 	"out vec4 o;\n"
 	"vec3 tone(vec3 c) {\n"
 	"  const float K = 0.8;\n"       /* untouched below this: the game looks as it always did */
@@ -227,6 +235,20 @@ static const char *fx_comp_fs =
 	"}\n"
 	"void main() {\n"
 	"  vec2 p = gl_FragCoord.xy / size;\n"
+	"  for (int i = 0; i < heat_n; i++) {\n"
+	"    vec2 d = gl_FragCoord.xy - heat[i].xy;\n"
+	"    float r = length(d) / max(heat[i].z, 1.0);\n"
+	"    if (r < 1.0) {\n"
+	"      float f = (1.0 - r * r);\n"
+	"      f *= f * heat[i].w * clamp(heat[i].z * 0.012, 0.8, 2.5);\n" /* how many pixels it shifts (a few at most) */
+	"      vec2 q = gl_FragCoord.xy * (720.0 / size.y), w;\n"     /* the same look at any resolution */
+	/* heat haze: fine ripples rising through it, wavering a little sideways */
+	"      float y = q.y * 0.32 - heat_t * 16.0 + sin(q.x * 0.21 + heat_t * 3.0) * 1.6 + float(i) * 2.3;\n"
+	"      w.x = sin(y) * 0.6 + sin(q.x * 0.47 + y * 0.5) * 0.25;\n"
+	"      w.y = sin(y * 1.3 + q.x * 0.11) * 0.8;\n"
+	"      p += w * f / size;\n"
+	"    }\n"
+	"  }\n"
 	"  vec4 s = texture(scene, p);\n"
 	"  vec3 c = max(s.rgb, vec3(0.0));\n"
 	"  if (use_bloom != 0) c += texture(bloom, p).rgb * bloom_gain;\n"
@@ -751,6 +773,77 @@ void ogl_fx_face_attrib(int lit)
 }
 
 int ogl_fx_hdr_active(void) { return fx_depth > 0 && fx_hdr_on; }
+
+void ogl_fx_heat_add(float x, float y, float radius, float strength)
+{
+	int i = fx_nheat;
+	if (fx_depth <= 0 || !fx_hdr_on || radius < 1.0f || strength <= 0.0f)
+		return;
+	if (fx_nheat >= FX_HEAT_MAX)
+	{
+		/* full: this one replaces the smallest, if it's bigger */
+		int j;
+		i = 0;
+		for (j = 1; j < FX_HEAT_MAX; j++)
+			if (fx_heat[j][2] * fx_heat[j][3] < fx_heat[i][2] * fx_heat[i][3])
+				i = j;
+		if (fx_heat[i][2] * fx_heat[i][3] >= radius * strength)
+			return;
+	}
+	else
+		fx_nheat++;
+	fx_heat[i][0] = x;
+	fx_heat[i][1] = y;
+	fx_heat[i][2] = radius;
+	fx_heat[i][3] = strength;
+}
+
+void ogl_fx_heat_face(int nv, const float *xyz)
+{
+	GLint vp[4];
+	float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+	int i, n = 0;
+	if (fx_depth <= 0 || !fx_hdr_on || nv < 3)
+		return;
+	if (!fx_heat_mvp_ok)
+	{
+		float p[16], m[16];
+		int r, c;
+		glGetFloatv(GL_PROJECTION_MATRIX, p);
+		glGetFloatv(GL_MODELVIEW_MATRIX, m);
+		for (c = 0; c < 4; c++)
+			for (r = 0; r < 4; r++)
+				fx_heat_mvp[c * 4 + r] = p[r] * m[c * 4] + p[4 + r] * m[c * 4 + 1] + p[8 + r] * m[c * 4 + 2] + p[12 + r] * m[c * 4 + 3];
+		fx_heat_mvp_ok = 1;
+	}
+	glGetIntegerv(GL_VIEWPORT, vp);
+	/* where it is on the screen: the box round its corners in front of the eye */
+	for (i = 0; i < nv; i++)
+	{
+		const float *v = xyz + i * 3, *k = fx_heat_mvp;
+		float cx = k[0] * v[0] + k[4] * v[1] + k[8] * v[2] + k[12];
+		float cy = k[1] * v[0] + k[5] * v[1] + k[9] * v[2] + k[13];
+		float cw = k[3] * v[0] + k[7] * v[1] + k[11] * v[2] + k[15];
+		float sx, sy;
+		if (cw < 0.5f)
+			continue;
+		sx = vp[0] + (cx / cw * 0.5f + 0.5f) * vp[2];
+		sy = vp[1] + (cy / cw * 0.5f + 0.5f) * vp[3];
+		if (sx < x0) x0 = sx;
+		if (sx > x1) x1 = sx;
+		if (sy < y0) y0 = sy;
+		if (sy > y1) y1 = sy;
+		n++;
+	}
+	if (n < 2 || x1 < vp[0] || y1 < vp[1] || x0 > vp[0] + vp[2] || y0 > vp[1] + vp[3])
+		return;
+	{
+		/* steady and gentle: the air above the lava, a little past its edges */
+		float r = 0.5f * sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+		float lim = 0.75f * (vp[2] > vp[3] ? vp[2] : vp[3]);
+		ogl_fx_heat_add(0.5f * (x0 + x1), 0.5f * (y0 + y1), r < lim ? r : lim, 0.35f);
+	}
+}
 int ogl_fx_ppl_active(void) { return fx_depth > 0 && fx_ppl_on; }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -952,6 +1045,8 @@ void ogl_fx_scene_begin(void)
 		return;
 	fx_ppl_on = !GameArg.GfxNoPpl;
 	fx_hdr_on = !GameArg.GfxNoHdr && GameCfg.Hdr && ogl_fx_enhanced_allowed();
+	fx_nheat = 0;
+	fx_heat_mvp_ok = 0;
 	fx_compute_view();
 
 	if (fx_hdr_on)
@@ -1301,6 +1396,15 @@ static void fx_resolve(void)
 	glUniform1f(glGetUniformLocation(fx_comp_prog, "bloom_gain"), 0.35f * GameArg.GfxBloom / 100.0f);
 	glUniform1f(glGetUniformLocation(fx_comp_prog, "grade"), GameArg.GfxGrade / 100.0f);
 	glUniform1i(glGetUniformLocation(fx_comp_prog, "use_bloom"), bloom);
+	{
+		/* heat shimmer from this view's blasts (Enhanced Explosions) */
+		extern fix64 GameTime64;
+		glUniform1i(glGetUniformLocation(fx_comp_prog, "heat_n"), fx_nheat);
+		if (fx_nheat)
+			glUniform4fv(glGetUniformLocation(fx_comp_prog, "heat"), fx_nheat, fx_heat[0]);
+		glUniform1f(glGetUniformLocation(fx_comp_prog, "heat_t"), (float)((GameTime64 >> 6) & 0xFFFFF) / 1024.0f);
+		fx_nheat = 0;
+	}
 	glActiveTexture(GL_TEXTURE1);
 	glBindTexture(GL_TEXTURE_2D, bloom ? fx_bloom_tex[0] : 0);
 	glActiveTexture(GL_TEXTURE0);

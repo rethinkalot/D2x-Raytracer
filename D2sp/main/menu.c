@@ -2034,7 +2034,7 @@ int opt_gr_briefingrobots3d;
 int opt_gr_texfilt, opt_gr_movietexfilt, opt_gr_brightness, opt_gr_reticlemenu, opt_gr_alphafx, opt_gr_dynlightcolor, opt_gr_vsync, opt_gr_multisample, opt_gr_fpsindi, opt_gr_disablecockpit;
 int opt_gr_classicdepth;
 int opt_gr_custommodels, opt_gr_customtextures, opt_gr_reducedflash, opt_gr_fov, opt_gr_shieldfx, gr_fov_shown;
-int opt_gr_hdr, opt_gr_shieldflash, opt_gr_enhlight_was;
+int opt_gr_hdr, opt_gr_shieldflash, opt_gr_enhlight_was, opt_gr_explosions;
 static char gr_fov_label[24];
 int graphics_config_menuset(newmenu *menu, d_event *event, void *userdata)
 {
@@ -2084,7 +2084,7 @@ void graphics_config()
 {
 #ifdef OGL
 	// +1 headroom for the conditional VSync item (see gr_vsync_supported); the menu already uses 20 items without it.
-	newmenu_item m[26]; // +1 for 3D Briefing Robots, +1 FOV, +1 Shield Effects, +1 Reduced Shield Flash; Dynamic Light Color, HDR, SSAO now one Enhanced Lighting Effects switch (22 used at most)
+	newmenu_item m[26]; // +1 for 3D Briefing Robots, +1 FOV, +1 Shield Effects, +1 Reduced Shield Flash, +1 Enhanced Explosions; Dynamic Light Color, HDR, SSAO now one Enhanced Lighting Effects switch (23 used at most)
 	int i = 0;
 #else
 	// +1 headroom for the conditional VSync item (see gr_vsync_supported).
@@ -2136,6 +2136,9 @@ void graphics_config()
 	opt_gr_hdr = -1;
 	opt_gr_enhlight_was = PlayerCfg.DynLightColor && GameCfg.Hdr;
 	m[nitems].type = NM_TYPE_CHECK; m[nitems].text = "Enhanced Lighting Effects"; m[nitems].value = opt_gr_enhlight_was; nitems++;
+	// Enhanced Explosions: sparks, embers, smoke and heat shimmer (ogl_particles)
+	opt_gr_explosions = nitems;
+	m[nitems].type = NM_TYPE_CHECK; m[nitems].text = "Enhanced Explosions"; m[nitems].value = GameCfg.EnhancedExplosions; nitems++;
 // VSync option is shown ONLY when the video backend can genuinely control vsync
 // (see gr_vsync_supported()). On the current SDL 1.2 backend it stays hidden,
 // because that API layer has no way to enable, disable or even query vsync --
@@ -2212,6 +2215,7 @@ void graphics_config()
 	// other on in the config files shows the switch off)
 	if (opt_gr_dynlightcolor >= 0 && m[opt_gr_dynlightcolor].value != opt_gr_enhlight_was)
 		PlayerCfg.DynLightColor = GameCfg.Hdr = m[opt_gr_dynlightcolor].value;
+	GameCfg.EnhancedExplosions = m[opt_gr_explosions].value;
 	// The VSync item only exists when the backend supports vsync, so only read it
 	// back in that case. opt_gr_vsync is -1 otherwise (see graphics_config).
 	if (opt_gr_vsync >= 0)

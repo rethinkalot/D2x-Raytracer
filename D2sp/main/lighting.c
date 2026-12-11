@@ -368,7 +368,8 @@ void apply_light(g3s_lrgb obj_light_emission, int obj_seg, vms_vector *obj_pos, 
 			// white-hot core: push it back toward the colour of the bolt (same brightness)
 			float lum, avg, k = 1.0f;
 			const weapon_fx *wfx = weapon_fx_get(&Objects[objnum]);
-			if (wfx && wfx->has_color)
+			const int full_colour = enhanced_lighting_effects_on(); // off: the grey light with its faint tint stays as it is
+			if (full_colour && wfx && wfx->has_color)
 			{
 				// its colour from weapon_fx.cfg, at the same strength
 				float sum = col[0] + col[1] + col[2], csum = wfx->color[0] + wfx->color[1] + wfx->color[2];
@@ -379,7 +380,7 @@ void apply_light(g3s_lrgb obj_light_emission, int obj_seg, vms_vector *obj_pos, 
 					col[2] = wfx->color[2] * sum / csum;
 				}
 			}
-			else
+			else if (full_colour)
 				light_color_vivid(col, 1.4f);
 			// about as bright to the eye as the white light it replaces: blue and red read darker
 			// than white at the same strength (up to 1.5 times)
@@ -820,6 +821,54 @@ static void spawn_light_pulses_add(void)
 #endif
 
 // ---------------------------------------------------------
+// Enhanced Lighting Effects off (or not allowed by the host): the light of shots and explosions stays
+// grey at the game's own strength, with only a faint tint of the weapon's colour (25%), so the light
+// is still there and still reads as the right weapon, without the full colours.
+#define GREY_TINT_PERCENT 25
+static int grey_tint(const object *obj, int rgb[3])
+{
+	static const struct { int id; int r, g, b; } tints[] = {
+		{ LASER_ID_L1, 150, 200, 255 }, { LASER_ID_L2, 150, 200, 255 }, { LASER_ID_L3, 150, 200, 255 },
+		{ LASER_ID_L4, 150, 200, 255 }, { LASER_ID_L5, 150, 200, 255 }, { LASER_ID_L6, 150, 200, 255 }, // lasers: light blue
+		{ VULCAN_ID, 255, 190, 90 }, { GAUSS_ID, 255, 190, 90 },                                           // vulcan, gauss: orange-yellow
+		{ SPREADFIRE_ID, 150, 170, 255 }, { HOMING_ID, 150, 170, 255 },                                    // spreadfire, homers: bluish
+		{ SMART_ID, 140, 255, 140 }, { PLAYER_SMART_HOMING_ID, 140, 255, 140 },                            // smart missile and its children: green
+		{ FLARE_ID, 255, 240, 100 },                                                                       // flare: yellow
+	};
+	int i;
+	if (obj->type == OBJ_FIREBALL)
+	{
+		rgb[0] = 255; rgb[1] = 200; rgb[2] = 120;                                                          // explosions: faint orange-yellow
+		return 1;
+	}
+	if (obj->type != OBJ_WEAPON)
+		return 0;
+	for (i = 0; i < (int)(sizeof(tints) / sizeof(tints[0])); i++)
+		if (tints[i].id == obj->id)
+		{
+			rgb[0] = tints[i].r; rgb[1] = tints[i].g; rgb[2] = tints[i].b;
+			return 1;
+		}
+	return 0;
+}
+
+static g3s_lrgb grey_tinted(const object *obj, g3s_lrgb grey)
+{
+	int t[3];
+	float c[3], sum, base;
+	int i;
+	if (!grey_tint(obj, t) || grey.r <= 0)
+		return grey;
+	for (i = 0; i < 3; i++)
+		c[i] = (100 - GREY_TINT_PERCENT) / 100.0f + GREY_TINT_PERCENT / 100.0f * (t[i] / 255.0f);
+	sum = c[0] + c[1] + c[2];
+	base = (float)grey.r * 3.0f / sum;   // the same total light as the grey
+	grey.r = (fix)(base * c[0]);
+	grey.g = (fix)(base * c[1]);
+	grey.b = (fix)(base * c[2]);
+	return grey;
+}
+
 g3s_lrgb compute_light_emission(int objnum)
 {
 	object *obj = &Objects[objnum];
@@ -921,10 +970,10 @@ g3s_lrgb compute_light_emission(int objnum)
 	lemission.r = lemission.g = lemission.b = light_intensity;
 
 	if (!PlayerCfg.DynLightColor) // colored lights not desired so use intensity only OR no intensity (== no light == no color) at all
-		return lemission;
+		return grey_tinted(obj, lemission);
 
 	if(Game_mode & GM_MULTI && ! Netgame.AllowColoredLighting)
-		return lemission;
+		return grey_tinted(obj, lemission);
 
 	switch (obj->type) // find out if given object should cast colored light and compute if so
 	{

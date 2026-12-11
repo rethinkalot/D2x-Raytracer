@@ -57,6 +57,7 @@ typedef struct Cfg
 	int ReducedFlash;
 	int ReducedShieldFlash; // your own shield / invulnerability bubble only faint when you are hit (shieldgl.c)
 	int Hdr;  // OpenGL effects: HDR (bloom, tone curve, soft sprites, cockpit reflections); -nohdr still forces it off
+	int EnhancedExplosions; // OpenGL effects: sparks, embers, smoke and heat shimmer (ogl_particles)
 	int FPSIndicator;
 	int FOV; // horizontal field of view in degrees, 90-120 (90 = stock Descent at 16:9; same math as the raytracer)
 	int Grabinput;

@@ -69,6 +69,7 @@ static const char CustomTexturesStr[] ="CustomTextures";
 static const char ReducedFlashStr[] ="ReducedFlash";
 static const char ReducedShieldFlashStr[] = "ReducedShieldFlash";
 static const char HdrStr[] ="HDR";
+static const char EnhancedExplosionsStr[] ="EnhancedExplosions";
 static const char ClassicDepthStr[] ="ClassicDepth";
 static const char FPSIndicatorStr[] ="FPSIndicator";
 static const char FOVStr[] ="FOV";
@@ -148,6 +149,7 @@ int ReadConfigFile()
 	GameCfg.ReducedFlash = 0;
 	GameCfg.ReducedShieldFlash = 0;
 	GameCfg.Hdr = 1;
+	GameCfg.EnhancedExplosions = 1;
 	GameCfg.ClassicDepth = 0;
 	GameCfg.FPSIndicator = 0;
 	GameCfg.FOV = 90;
@@ -278,6 +280,8 @@ int ReadConfigFile()
 				GameCfg.ReducedShieldFlash = strtol(value, NULL, 10);
 			else if (!strcmp(token, HdrStr))
 				GameCfg.Hdr = strtol(value, NULL, 10);
+			else if (!strcmp(token, EnhancedExplosionsStr))
+				GameCfg.EnhancedExplosions = strtol(value, NULL, 10);
 			else if (!strcmp(token, ClassicDepthStr))
 				GameCfg.ClassicDepth = strtol(value, NULL, 10);
 			else if (!strcmp(token, FPSIndicatorStr))
@@ -364,6 +368,7 @@ int WriteConfigFile()
 	PHYSFSX_printf(infile, "%s=%i\n", ReducedFlashStr, GameCfg.ReducedFlash);
 	PHYSFSX_printf(infile, "%s=%i\n", ReducedShieldFlashStr, GameCfg.ReducedShieldFlash);
 	PHYSFSX_printf(infile, "%s=%i\n", HdrStr, GameCfg.Hdr);
+	PHYSFSX_printf(infile, "%s=%i\n", EnhancedExplosionsStr, GameCfg.EnhancedExplosions);
 	PHYSFSX_printf(infile, "%s=%i\n", ClassicDepthStr, GameCfg.ClassicDepth);
 	PHYSFSX_printf(infile, "%s=%i\n", FPSIndicatorStr, GameCfg.FPSIndicator);
 	PHYSFSX_printf(infile, "%s=%i\n", FOVStr, GameCfg.FOV);

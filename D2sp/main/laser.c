@@ -51,6 +51,9 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "multi.h"
 #include "playsave.h"
 #include "hudmsg.h"
+#ifdef OGL
+#include "ogl_particles.h"
+#endif
 
 #define NEWHOMER
 
@@ -1518,6 +1521,20 @@ void Laser_do_weapon_sequence(object *obj, int doHomerFrame, fix idealHomerFrame
 		obj_delete(obj-Objects);
 		return;
 	}
+
+#ifdef OGL
+	// Enhanced Explosions: missiles leave a thin smoke trail (not primaries, mines or bombs;
+	// a missile is a 3D model that blows up with splash damage, a laser bolt has none)
+	if (Weapon_info[obj->id].render_type == WEAPON_RENDER_POLYMODEL && Weapon_info[obj->id].damage_radius > 0 && !is_proximity_bomb_or_smart_mine(obj->id))
+	{
+		float p[3];
+		fix back = obj->size;
+		p[0] = f2fl(obj->pos.x - fixmul(obj->orient.fvec.x, back));
+		p[1] = f2fl(obj->pos.y - fixmul(obj->orient.fvec.y, back));
+		p[2] = f2fl(obj->pos.z - fixmul(obj->orient.fvec.z, back));
+		ogl_particles_missile(obj-Objects, obj->signature, p, f2fl(obj->size));
+	}
+#endif
 
 	if ( obj->id == FUSION_ID ) {		//always set fusion weapon to max vel
 

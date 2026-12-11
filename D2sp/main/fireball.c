@@ -58,6 +58,9 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "gameseg.h"
 #include "automap.h"
 #include "byteswap.h"
+#ifdef OGL
+#include "ogl_particles.h"
+#endif
 
 #define EXPLOSION_SCALE (F1_0*5/2)		//explosion is the obj size times this 
 
@@ -84,6 +87,22 @@ object *object_create_explosion_sub(object *objp, short segnum, vms_vector * pos
 	}
 
 	obj = &Objects[objnum];
+
+#ifdef OGL
+	{
+		// Enhanced Explosions: sparks, embers, smoke and heat shimmer (ogl_particles); not for
+		// the effects that only use the explosion machinery (a ship or robot appearing, a powerup
+		// vanishing, afterburner trails, splashes, monitor static)
+		if (vclip_type != VCLIP_PLAYER_APPEARANCE && vclip_type != VCLIP_MORPHING_ROBOT &&
+			vclip_type != VCLIP_POWERUP_DISAPPEARANCE && vclip_type != VCLIP_AFTERBURNER_BLOB &&
+			vclip_type != VCLIP_WATER_HIT && vclip_type != VCLIP_MONITOR_STATIC)
+		{
+			float p[3];
+			p[0] = f2fl(position->x); p[1] = f2fl(position->y); p[2] = f2fl(position->z);
+			ogl_particles_explosion(p, f2fl(size), vclip_type == VCLIP_PLAYER_HIT ? OGL_PT_IMPACT : 0);
+		}
+	}
+#endif
 
 	//now set explosion-specific data
 
@@ -1618,6 +1637,21 @@ void drop_afterburner_blobs(object *obj, int count, fix size_scale, fix lifetime
 
 	if (count == 1)
 		vm_vec_avg(&pos_left, &pos_left, &pos_right);
+
+#ifdef OGL
+	if (obj->type == OBJ_PLAYER)
+	{
+		// Enhanced Explosions: a ship's afterburner leaves a trail of exhaust smoke
+		float p[3];
+		p[0] = f2fl(pos_left.x); p[1] = f2fl(pos_left.y); p[2] = f2fl(pos_left.z);
+		ogl_particles_trail(p, f2fl(size_scale));
+		if (count > 1)
+		{
+			p[0] = f2fl(pos_right.x); p[1] = f2fl(pos_right.y); p[2] = f2fl(pos_right.z);
+			ogl_particles_trail(p, f2fl(size_scale));
+		}
+	}
+#endif
 
 	segnum = find_point_seg(&pos_left, obj->segnum);
 	if (segnum != -1)

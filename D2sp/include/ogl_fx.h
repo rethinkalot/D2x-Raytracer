@@ -68,6 +68,12 @@ extern float ogl_fx_face_emissive_base; /* overlay faces: the base texture's glo
 extern float ogl_fx_face_tint[3];  /* the colour its glow takes (shots: the colour of the bolt; else 1 1 1) */
 extern float ogl_fx_face_shot[3];  /* a shot: 1, its core strength and whiteness (weapon_fx.cfg); else 0 */
 extern float ogl_fx_face_core[4];  /* a laser bolt's core colour, w = 1 when known (its polygons of that colour burn white-hot) */
+/* Enhanced Explosions (ogl_particles): heat shimmer around a fresh blast in this view, at x, y
+   (pixels of the view's target, as the viewport), radius in pixels, strength 0..1. Done when
+   the view goes on the screen (HDR only). */
+void ogl_fx_heat_add(float x, float y, float radius, float strength);
+/* render_face: a lava face (its corners as sent: view space x, y, -z); it shimmers steadily */
+void ogl_fx_heat_face(int nv, const float *xyz);
 
 /* g3_draw_tmap: the per-pixel lit program, or 0 when the face isn't lit */
 unsigned ogl_fx_lit_program(void);
