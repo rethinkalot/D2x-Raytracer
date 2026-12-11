@@ -137,6 +137,8 @@ Going more than two sizes above your monitor in the list, or past 1.5 times its 
 The resolution box has a normal cursor: Left and Right move it, Home and End jump to either end, Backspace deletes before the cursor and Delete after it. Right at the end steps to the next bigger resolution of the current shape, and Left at the start to the next smaller one.
 - **Enter On Fullscreen And Borderless**
 Space ticks the boxes as before. Enter on a ticked box applies the window mode straight away, Enter on an empty box does nothing, and a quick double Enter ticks it and applies it.
+- **FOV Up To 110 In Multiplayer**
+The FOV slider (90-120) is client side. In single player and co-op it goes all the way to 120. In every other multiplayer mode it stops at 110, so nobody sees much wider than the rest. Opening the menu in a multiplayer game does not change your saved FOV, so your wider single-player setting comes back afterwards.
 
 ## DXA Graphics
 
@@ -238,3 +240,8 @@ Clicking a resolution ticks it without changing your screen, and clicking the ti
 Discord and OBS screen capture no longer freeze on one frame in Fullscreen Borderless. Windows took the monitor-sized window for real fullscreen and skipped the desktop that capture reads from, so the window is now one pixel taller than the screen.
 - **Briefing Hum Without Music**
 The briefing hum only played when no song was playing at all, so it almost never did. It now plays whenever the music volume is 0 or no music is playing, two FX steps below your other sounds, and stays off while music plays.
+- **Mouse Matches D2x-Redux**
+The mouse is read the same way as in D2x-Redux, so aiming and turning feel exactly as before. Nothing about mouse input, movement or physics was changed in this release.
+- **One Screenshot Per Print Screen**
+Pressing Print Screen takes one screenshot, even when Windows (the Snipping Tool) swallows the key release, which used to make it repeat on and on.
+

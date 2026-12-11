@@ -215,32 +215,44 @@ if(WIN32 AND DXX_USE_BUNDLED_DEPS AND DXX_USE_SDL12_COMPAT AND TARGET SDL2)
         VERBATIM
     )
 endif()
-if(WIN32 AND DXX_USE_BUNDLED_DEPS AND NOT DXX_USE_SDL12_COMPAT)
+if(WIN32 AND DXX_USE_BUNDLED_DEPS)
     get_filename_component(_dxx_mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    # SDL.dll has to be the one that matches the SDL import library the exe
-    # was linked against. Newer MSYS2 ships SDL 1.2 as sdl12-compat, whose
-    # SDL.dll forwards to SDL2.dll (sdl2-compat) and then SDL3.dll, and whose
-    # headers call exports (SDL_calloc, ...) that the old native SDL.dll in
-    # runDependencies lacks. Copy the toolchain's SDL DLLs (SDL3.dll also
-    # needs libiconv-2.dll) when the import library came from there;
-    # otherwise keep the vendored native SDL.dll.
-    set(_dxx_sdl_dlls "${CMAKE_SOURCE_DIR}/thirdparty/runDependencies/SDL.dll")
-    if(SDL_LIBRARY MATCHES "msys64" AND EXISTS "${_dxx_mingw_bin}/SDL.dll")
-        set(_dxx_sdl_dlls "${_dxx_mingw_bin}/SDL.dll")
-        foreach(_dxx_sdl_extra IN ITEMS SDL2.dll SDL3.dll libiconv-2.dll)
-            if(EXISTS "${_dxx_mingw_bin}/${_dxx_sdl_extra}")
-                list(APPEND _dxx_sdl_dlls "${_dxx_mingw_bin}/${_dxx_sdl_extra}")
-            endif()
-        endforeach()
-    endif()
-    foreach(_dxx_sdl_dll IN LISTS _dxx_sdl_dlls)
+    if(DXX_USE_SDL12_COMPAT)
+        # One SDL DLL (SDL.dll, copied above): clear out the SDL2.dll/SDL3.dll chain an earlier
+        # build against the toolchain's SDL left beside the program, so it can't be picked up
         add_custom_command(TARGET d2x-redux POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${_dxx_sdl_dll}"
-                "$<TARGET_FILE_DIR:d2x-redux>"
+            COMMAND ${CMAKE_COMMAND} -E rm -f
+                "$<TARGET_FILE_DIR:d2x-redux>/SDL2.dll"
+                "$<TARGET_FILE_DIR:d2x-redux>/SDL3.dll"
+                "$<TARGET_FILE_DIR:d2x-redux>/libiconv-2.dll"
             VERBATIM
         )
-    endforeach()
+    else()
+        # SDL.dll has to be the one that matches the SDL import library the exe
+        # was linked against. Newer MSYS2 ships SDL 1.2 as sdl12-compat, whose
+        # SDL.dll forwards to SDL2.dll (sdl2-compat) and then SDL3.dll, and whose
+        # headers call exports (SDL_calloc, ...) that the old native SDL.dll in
+        # runDependencies lacks. Copy the toolchain's SDL DLLs (SDL3.dll also
+        # needs libiconv-2.dll) when the import library came from there;
+        # otherwise keep the vendored native SDL.dll.
+        set(_dxx_sdl_dlls "${CMAKE_SOURCE_DIR}/thirdparty/runDependencies/SDL.dll")
+        if(SDL_LIBRARY MATCHES "msys64" AND EXISTS "${_dxx_mingw_bin}/SDL.dll")
+            set(_dxx_sdl_dlls "${_dxx_mingw_bin}/SDL.dll")
+            foreach(_dxx_sdl_extra IN ITEMS SDL2.dll SDL3.dll libiconv-2.dll)
+                if(EXISTS "${_dxx_mingw_bin}/${_dxx_sdl_extra}")
+                    list(APPEND _dxx_sdl_dlls "${_dxx_mingw_bin}/${_dxx_sdl_extra}")
+                endif()
+            endforeach()
+        endif()
+        foreach(_dxx_sdl_dll IN LISTS _dxx_sdl_dlls)
+            add_custom_command(TARGET d2x-redux POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${_dxx_sdl_dll}"
+                    "$<TARGET_FILE_DIR:d2x-redux>"
+                VERBATIM
+            )
+        endforeach()
+    endif()
     # Copy the MinGW runtime DLLs from the compiler that built the exe, so
     # they always match it (an older libstdc++ next to a newer-gcc exe fails
     # at startup). Fall back to the vendored copies if they aren't there.

@@ -23,7 +23,8 @@
         "CMAKE_RC_COMPILER": "C:/msys64/mingw64/bin/windres.exe",
         "CMAKE_MAKE_PROGRAM": "C:/msys64/mingw64/bin/ninja.exe",
         "CMAKE_PREFIX_PATH": "C:/msys64/mingw64",
-        "DXX_USE_BUNDLED_DEPS": "ON"
+        "DXX_USE_BUNDLED_DEPS": "ON",
+        "DXX_USE_SDL12_COMPAT": "ON"
       },
       "condition": {
         "type": "equals",

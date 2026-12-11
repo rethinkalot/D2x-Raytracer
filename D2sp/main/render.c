@@ -101,10 +101,17 @@ int	N_render_segs;
 
 fix Render_zoom = 0x9000;					//the player's zoom factor
 
-// FOV slider: single player and co-op only. Every other multiplayer mode is standard 90.
+// FOV slider: single player and co-op get the full range. Every other multiplayer mode
+// (anarchy, team, CTF, hoard, bounty...) is capped at 110, so nobody sees much wider than the rest.
+#define GAME_FOV_ANARCHY_MAX 110
+int game_fov_max(void)
+{
+	return ((Game_mode & GM_MULTI) && !(Game_mode & GM_MULTI_COOP)) ? GAME_FOV_ANARCHY_MAX : 120;
+}
+
 int game_fov(void)
 {
-	return (!(Game_mode & GM_MULTI) || (Game_mode & GM_MULTI_COOP)) ? GameCfg.FOV : 90;
+	return GameCfg.FOV > game_fov_max() ? game_fov_max() : GameCfg.FOV;
 }
 
 // Horizontal FOV (Graphics menu) -> zoom, the same math as the raytracer: vertical FOV from the

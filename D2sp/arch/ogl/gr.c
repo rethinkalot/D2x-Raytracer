@@ -565,13 +565,23 @@ static void gr_gl_set_attribute(int attr, int value)
 {
 #ifdef _WIN32
 	// sdl12-compat may not pass attributes it doesn't know from SDL 1.2 on to SDL 2,
-	// so set them in SDL2.dll directly as well (sdl12-compat creates the context there).
+	// so set them in SDL 2 directly as well (sdl12-compat creates the context there).
 	static int (SDLCALL *sdl2_set)(int, int);
 	static int looked;
 	if (!looked)
 	{
+		// SDL 2 is SDL2.dll behind the toolchain's SDL.dll, or our own SDL 2 build shipped as
+		// SDL.dll itself (sdl12-compat built into the game). Only take SDL.dll when it really is
+		// SDL 2 (it has SDL_CreateWindow): the toolchain's SDL.dll is sdl12-compat, which refuses
+		// these attributes.
 		HMODULE sdl2 = GetModuleHandleA("SDL2.dll");
 		looked = 1;
+		if (!sdl2)
+		{
+			HMODULE sdl = GetModuleHandleA("SDL.dll");
+			if (sdl && GetProcAddress(sdl, "SDL_CreateWindow"))
+				sdl2 = sdl;
+		}
 		if (sdl2)
 			sdl2_set = (int (SDLCALL *)(int, int))(void (*)(void))GetProcAddress(sdl2, "SDL_GL_SetAttribute");
 	}

@@ -381,6 +381,25 @@ void key_handler(SDL_KeyboardEvent *kevent)
 	if (keycode == 0)
 		return;
 
+	// Print Screen: one screenshot per press, never repeated. On Windows the release can go
+	// missing (the Snipping Tool takes Print Screen) and the key would then repeat on and on,
+	// so a press only counts after the key has been quiet for half a second.
+	if (keycode == KEY_PRINT_SCREEN)
+	{
+		static fix64 prscr_seen = 0;
+		const fix64 now = timer_query();
+		const int fresh = now - prscr_seen > F1_0 / 2 || now < prscr_seen;
+		prscr_seen = now;
+		if (!key_state)
+		{
+			keyd_pressed[keycode] = key_data.state[keycode] = 0; // (nothing uses its release)
+			return;
+		}
+		if (!fresh)
+			return; // a repeat, or a key whose release was lost
+		keyd_pressed[keycode] = 0; // a new press
+	}
+
 	/* 
 	 * process the key if:
 	 * - it's a valid key AND

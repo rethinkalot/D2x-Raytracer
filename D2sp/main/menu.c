@@ -21,6 +21,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include <string.h>
 
 #include "menu.h"
+#include "render.h"
 #include "inferno.h"
 #include "game.h"
 #include "gr.h"
@@ -2032,7 +2033,7 @@ void reticle_config()
 int opt_gr_briefingrobots3d;
 int opt_gr_texfilt, opt_gr_movietexfilt, opt_gr_brightness, opt_gr_reticlemenu, opt_gr_alphafx, opt_gr_dynlightcolor, opt_gr_vsync, opt_gr_multisample, opt_gr_fpsindi, opt_gr_disablecockpit;
 int opt_gr_classicdepth;
-int opt_gr_custommodels, opt_gr_customtextures, opt_gr_reducedflash, opt_gr_fov, opt_gr_shieldfx;
+int opt_gr_custommodels, opt_gr_customtextures, opt_gr_reducedflash, opt_gr_fov, opt_gr_shieldfx, gr_fov_shown;
 int opt_gr_hdr, opt_gr_shieldflash, opt_gr_enhlight_was;
 static char gr_fov_label[24];
 int graphics_config_menuset(newmenu *menu, d_event *event, void *userdata)
@@ -2109,9 +2110,11 @@ void graphics_config()
 	opt_gr_briefingrobots3d = nitems;
 	m[nitems].type = NM_TYPE_CHECK; m[nitems].text = "3D Briefing Robots"; m[nitems].value = GameCfg.BriefingRobots3D; nitems++;
 	// FOV 90-120, 2 degrees per notch (live: the label and the view follow the slider).
-	snprintf(gr_fov_label, sizeof(gr_fov_label), "FOV: %d", GameCfg.FOV);
+	// In non-co-op multiplayer the slider stops at 110 (the most those games allow), showing what you get.
+	snprintf(gr_fov_label, sizeof(gr_fov_label), "FOV: %d", game_fov());
 	opt_gr_fov = nitems;
-	m[nitems].type = NM_TYPE_SLIDER; m[nitems].text = gr_fov_label; m[nitems].value = (GameCfg.FOV - 90) / 2; m[nitems].min_value = 0; m[nitems].max_value = 15; nitems++;
+	gr_fov_shown = (game_fov() - 90) / 2;
+	m[nitems].type = NM_TYPE_SLIDER; m[nitems].text = gr_fov_label; m[nitems].value = gr_fov_shown; m[nitems].min_value = 0; m[nitems].max_value = (game_fov_max() - 90) / 2; nitems++;
 	m[nitems].type = NM_TYPE_TEXT; m[nitems].text = ""; nitems++;
 #endif
 	opt_gr_brightness = nitems;
@@ -2235,7 +2238,8 @@ void graphics_config()
 	if (opt_gr_disablecockpit >= 0)
 		PlayerCfg.DisableCockpit = m[opt_gr_disablecockpit].value;
 #ifdef OGL
-	GameCfg.FOV = 90 + 2 * m[opt_gr_fov].value;
+	if (m[opt_gr_fov].value != gr_fov_shown) // only when moved: opening the menu in an anarchy game keeps your wider setting for later
+		GameCfg.FOV = 90 + 2 * m[opt_gr_fov].value;
 #endif
 
 

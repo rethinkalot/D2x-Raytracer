@@ -74,6 +74,11 @@ if(DXX_USE_SDL12_COMPAT)
         "${CMAKE_CURRENT_BINARY_DIR}/sdl2"
         EXCLUDE_FROM_ALL
     )
+    if(WIN32 AND TARGET SDL2)
+        # Windows: the game ships one SDL DLL, SDL.dll. It is this SDL2 build under that name;
+        # the SDL 1.2 layer (sdl12-compat, built into the exe below) loads it as SDL.dll.
+        set_target_properties(SDL2 PROPERTIES OUTPUT_NAME "SDL")
+    endif()
 
     set(SDL2_INCLUDE_DIRS
         "${DXX_THIRDPARTY_ROOT}/sdl2/include"
@@ -114,6 +119,7 @@ if(DXX_USE_SDL12_COMPAT)
         target_compile_definitions(dxx_sdl_static PRIVATE
             _REENTRANT
             SDL12_COMPAT_STATIC
+            "SDL20_LIBNAME=\"SDL.dll\""
         )
         if(TARGET SDL2)
             add_dependencies(dxx_sdl_static SDL2)

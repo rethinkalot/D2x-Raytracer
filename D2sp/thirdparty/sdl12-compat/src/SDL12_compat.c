@@ -1248,7 +1248,9 @@ static SDL_bool SDL12COMPAT_CheckDebugLogging(void)
 static char loaderror[256];
 #if defined(_WIN32)
     #define DIRSEP "\\"
+    #ifndef SDL20_LIBNAME  /* (DXX: the build may ship SDL2 under another name) */
     #define SDL20_LIBNAME "SDL2.dll"
+    #endif
     /* require SDL2 >= 2.0.12 for SDL_CreateThread binary compatibility */
     #define SDL20_REQUIRED_VER SDL_VERSIONNUM(2,0,12)
     static HMODULE Loaded_SDL20 = NULL;
